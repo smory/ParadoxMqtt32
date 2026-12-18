@@ -1462,13 +1462,13 @@ void setup_wifi(){
   
     trc(F("Setting Mqtt Server values"));
     trc(F("mqtt_server : "));
-    trc(mqtt_server);
+    trc(Mqtt_ServerAddress);
     trc(F("mqtt_server_port : "));
-    trc(mqtt_port);
+    trc(Mqtt_ServerPort);
 
     trc(F("Setting Mqtt Server connection"));
-    unsigned int mqtt_port_x = atoi (mqtt_port); 
-    client.setServer(mqtt_server, mqtt_port_x);
+    unsigned int mqtt_port_x = atoi (Mqtt_ServerPort);
+    client.setServer(Mqtt_ServerAddress, mqtt_port_x);
     
     client.setCallback(callback);
    
