@@ -1175,7 +1175,7 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
       data1[5] = inData[5];
       data1[6] = inData[6];
       data1[7] = inData[7];
-      data1[7] = inData[8];
+      data1[8] = inData[8];
       data1[9] = inData[9];
       //data1[10] = pass1; //panel pc password digit 1 & 2
       //data1[11] = pass2; //panel pc password digit 3 & 4
