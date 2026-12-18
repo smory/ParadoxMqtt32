@@ -242,10 +242,18 @@ void StartSSDP(){
 }
 
 void readSerialQuick(){
- while (ParadoxSerial.available()<37  )  
-  { 
-    yield(); 
-  }                            
+ // Wait at most 3 s for a full reply, so a silent panel cannot hang the main loop
+ unsigned long waitStart = millis();
+ while (ParadoxSerial.available()<37  )
+  {
+    if (millis() - waitStart > 3000)
+    {
+      trc("readSerialQuick timed out");
+      memset(inData,0,sizeof(inData));
+      return;
+    }
+    yield();
+  }
   {
     memset(inData,0,sizeof(inData));
     trc("Reading readSerialQuick");
@@ -256,7 +264,7 @@ void readSerialQuick(){
 
           inData[pindex++]=ParadoxSerial.read();  
       } 
-      inData[++pindex]=0x00; // Make it print-friendly
+      inData[pindex]=0x00; // Make it print-friendly
       trc("readSerialQuick data is");
       traceInData();
   }
@@ -556,7 +564,7 @@ void readSerial(){
       inData[pindex++]=serialdata;
 
     } 
-    inData[++pindex]=0x00; // Make it print-friendly
+    inData[pindex]=0x00; // Make it print-friendly
 
     if ((inData[0] & 0xF0) == 0xE0)
     { 
