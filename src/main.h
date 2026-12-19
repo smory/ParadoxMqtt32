@@ -86,6 +86,11 @@ const bool UseHassDiscovery = 1;
 // MQTT packet buffer (PubSubClient's default is 256 bytes, too small for discovery messages)
 #define MqttBufferSize 1536
 
+// Messages on the in topic that arrive while a command runs wait in a queue and run in order after it.
+// A command is about 60 bytes; longer messages and messages beyond a full queue are dropped with a status message.
+#define InQueueLength 4
+#define InMessageMaxLength 192
+
 // Settings that commands on the in topic can change at runtime (defined in main.cpp):
 // trace=1/0 (trace output on the USB serial port, default off), ota=1/0 (default on), and
 // sendeventdescriptions=1/0 (event descriptions in the out messages, default on; they can slow down
