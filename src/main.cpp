@@ -3,7 +3,6 @@
 
 HardwareSerial ParadoxSerial(2);
 HardwareSerial Debug(0);
-HardwareSerial GSMModule(1);
 
 
 WiFiClient espClient;
@@ -11,12 +10,9 @@ WiFiClient espClient;
 PubSubClient client(espClient);
 
 bool shouldSaveConfig = false;
-bool ResetConfig = false;
 bool PanelConnected =false;
-bool PanelError = false;
 bool RunningCommand=false;
 bool JsonParseError=false;
-bool initState=false;
  
 char inData[38]; // Allocate some space for the string
 
@@ -26,8 +22,6 @@ long lastReconnectAttempt = 0;
 
 WebServer HTTP(80);
 
-
-WiFiMulti wifiMulti;
 
 struct inPayload
 {
@@ -805,14 +799,6 @@ void answer_E0(){
   }
 }
 
-void blink(int duration) {
-   
-  digitalWrite(LED_BUILTIN,LOW);
-  delay(duration);
-  digitalWrite(LED_BUILTIN,HIGH);
- 
-}
-
 void saveConfigCallback () {
   trc(F("Should save config"));
   shouldSaveConfig = true;
@@ -923,7 +909,6 @@ void callback(char* topic, byte* payload, unsigned int length) {
     return;
   }
   trc(F("Json Data is ok "));
-  PanelError = false;
     RunningCommand=true;
   if (!PanelConnected)
   {
@@ -1665,12 +1650,6 @@ void setup_wifi(){
      WiFiManagerParameter custom_MqttUserPassword("Password", "mqtt Password", Mqtt_Password, 40);
 
     WiFiManager wifiManager;
-    if (ResetConfig)
-    {
-      trc(F("Resetting wifiManager"));
-      WiFi.disconnect();
-      wifiManager.resetSettings();
-    }
        
     if (strcmp(Mqtt_ServerPort,"")== 0  || strcmp(Mqtt_ServerAddress,"")== 0)
     {
@@ -1831,7 +1810,6 @@ void setup() {
   
 
   ParadoxSerial.flush(); // Clean up the serial buffer in case previous junk is there
-  GSMModule.flush();
   Debug.flush();
   Debug.println(firmware);
   
@@ -1916,72 +1894,3 @@ void loop() {
     
   
 }
-
-
-String getpage(){
-String page = FPSTR(HTTP_HEAD);
-  page.replace("{v}", "Info");
-  page += F("<dl>");
-  page += F("<dt>Hostname</dt><dd>");
-  page += Hostname;
-  page += F("</dd>");
-  page += F("<dt>Firmware</dt><dd>");
-  page += F(firmware);
-  page += F("</dd>");
-  page += F("<dt>Hassio</dt><dd>");
-  page += Hassio;
-  page += F("</dd>");
-
-   page += F("<dt>Homekit</dt><dd>");
-  page += HomeKit;
-  page += F("</dd>");
-  
-  page += F("<dt>Chip ID</dt><dd>");
-  page += WiFi.macAddress();
-  page += F("</dd>");
-  // page += F("<dt>Flash Chip ID</dt><dd>");
-  // page += ESP.getFlashChipId();
-  page += F("</dd>");
-  page += F("<dt>IDE Flash Size</dt><dd>");
-  page += ESP.getFlashChipSize();
-  page += F(" bytes</dd>");
-  // page += F("<dt>Real Flash Size</dt><dd>");
-  // page += ESP.getFlashChipRealSize();
-  page += F(" bytes</dd>");
-
-  page += F("<dt>Local IP</dt><dd>");
-  page += WiFi.localIP().toString();
-  page += F("</dd>");
-  page += F("<dt>Soft AP MAC</dt><dd>");
-  page += WiFi.softAPmacAddress();
-  page += F("</dd>");
-  page += F("<dt>Station MAC</dt><dd>");
-  page += WiFi.macAddress();
-  page += F("</dd>");
-
-  page += F("<dt>root_topicIn</dt><dd>");
-  page += root_topicIn;
-  page += F("</dd>");
-
-   page += F("<dt>root_topicOut</dt><dd>");
-  page += root_topicOut;
-  page += F("</dd>");
-
-   page += F("<dt>root_topicHassioArm</dt><dd>");
-  page += root_topicHassioArm;
-  page += F("</dd>");
-
-     page += F("<dt>root_topicHassio</dt><dd>");
-  page += root_topicHassio;
-  page += F("</dd>");
-
-   page += F("<dt>root_topicArmHomekit</dt><dd>");
-  page += root_topicArmHomekit;
-  page += F("</dd>");
-
-  page += F("</dl>");
-  
-return page;
-
-}
- 

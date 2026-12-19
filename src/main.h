@@ -20,7 +20,6 @@
 #include <AsyncTCP.h>
 #include <ESP32SSDP.h>
 #include <ParadoxEvents.h>
-#include <WiFiMulti.h>
 #include <time.h>
 #include <SimpleTimer.h>
 
@@ -134,10 +133,8 @@ boolean reconnect();
 struct inPayload Decodejson(char *Payload);
 PanelReply doLogin(inPayload _inpayload);
 void ControlPanel(inPayload data);
-void ArmState();
 void PanelStatus0();
 void PanelStatus1();
-String getpage();
 void panelSetDate();
 void sendHomeBridgeState(int _partition, SecuritySystemStates _SystemState, SecuritySystemCurrentStates _SystemCurrentState);
 
