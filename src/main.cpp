@@ -12,7 +12,6 @@ PubSubClient client(espClient);
 bool shouldSaveConfig = false;
 bool PanelConnected =false;
 bool RunningCommand=false;
-bool JsonParseError=false;
  
 char inData[38]; // Allocate some space for the string
 
@@ -23,16 +22,7 @@ long lastReconnectAttempt = 0;
 WebServer HTTP(80);
 
 
-struct inPayload
-{
-  byte PcPasswordFirst2Digits;
-  byte PcPasswordSecond2Digits;
-  byte PcPasswordThird2Digits;
-  byte Command;
-  byte Subcommand;
- } ;
- 
- typedef struct {
+typedef struct {
   bool Fire;
   bool Audible;
   bool Silent;
@@ -68,13 +58,6 @@ struct inPayload
 
  
  
-byte checksumCalculate(byte checksum) {
-    while (checksum > 255) {
-      checksum = checksum - (checksum / 256) * 256;
-    }
-  return checksum & 0xFF;
-}
-
 char root_topicStatus[50] ;
 char root_topicOut[50] ;
 char root_topicIn[50];
@@ -311,35 +294,6 @@ int frameDroppedBytes = 0;
 byte frameDropped[MessageLength]; // the first dropped bytes of a resync, to see what the noise was
 #endif
 
-// Byte 36 is the low byte of the sum of bytes 0-35. A frame of all zeros also passes that check,
-// so it is rejected, and so is a frame type the panel doesn't send.
-bool isValidFrame(const byte* frame){
-  byte sum = 0;
-  bool allZero = true;
-  for (int i = 0; i < MessageLength - 1; i++)
-  {
-    sum += frame[i];
-    if (frame[i] != 0) allZero = false;
-  }
-  if (allZero || sum != frame[MessageLength - 1])
-  {
-    return false;
-  }
-  switch (frame[0] & 0xF0)
-  {
-    case 0x00: // reply to 0x5F (start communication)
-    case 0x10: // login reply
-    case 0x30: // set date reply
-    case 0x40: // control (arm, disarm, bypass, PGM) reply
-    case 0x50: // panel status reply
-    case 0x70: // error reply
-    case 0xE0: // event
-      return true;
-    default:
-      return false;
-  }
-}
-
 // Read the bytes that are waiting. Returns true when a valid frame is in inData.
 bool readFrame(){
   while (ParadoxSerial.available() > 0)
@@ -356,7 +310,7 @@ bool readFrame(){
     frameBuf[frameLen++] = ParadoxSerial.read();
     lastPanelRxMillis = millis();
 
-    if (frameLen == MessageLength && isValidFrame(frameBuf))
+    if (frameLen == MessageLength && paradox::isValidFrame(frameBuf))
     {
       memcpy(inData, frameBuf, MessageLength);
       inData[MessageLength] = 0x00; // Make it print-friendly
@@ -725,50 +679,11 @@ void readSerial(){
  
 }
 
-// Panel labels use Paradox's own 8-bit character set, not UTF-8. Sending those bytes as they are
-// made the MQTT payload invalid UTF-8 (for example 0x9D for "á"), which Home Assistant can't decode.
-// Characters 0x80-0xFF, from the "paradox-en" table of Paradox Alarm Interface
-// (github.com/ParadoxAlarmInterface/pai, paradox/lib/encodings/charmaps/en.py). Unused codes are spaces.
-static const char* const paradoxCharsHigh[128] = {
-  "Û", "Ù", "Ú", "Ü", "û", "ù", "ú", "Ô", // 0x80
-  "Ò", "Ó", "°", "ô", "ò", "ó", "ö", "¿", // 0x88
-  "Ê", "È", "É", "Ë", "ê", "è", "é", "ë", // 0x90
-  "Å", "Ä", "å", "â", "à", "á", "ä", "ª", // 0x98
-  "ª", "î", "ì", "í", "ï", "¡", "Ñ", "ñ", // 0xA0
-  "Ñ", " ", " ", " ", " ", " ", " ", "Æ", // 0xA8
-  "§", "±", " ", " ", " ", " ", "", "£", // 0xB0
-  " ", " ", " ", " ", "¶", "½", " ", "¼", // 0xB8
-  "ø", " ", "Ð", "ß", "ç", "®", " ", " ", // 0xC0
-  "µ", "ø", "ÿ", "Ã", "¢", "ã", "Õ", "õ", // 0xC8
-  "·", "¨", "°", " ", "´", "~", "÷", "«", // 0xD0
-  "»", " ", "\\", "×", "®", "©", " ", " ", // 0xD8
-  " ", " ", " ", " ", " ", " ", " ", " ", // 0xE0
-  " ", " ", " ", " ", " ", " ", " ", " ", // 0xE8
-  " ", " ", " ", " ", " ", " ", " ", " ", // 0xF0
-  " ", " ", " ", " ", " ", " ", " ", " ", // 0xF8
-};
-
-// Convert a fixed-length panel label to a trimmed UTF-8 String.
+// Convert a fixed-length panel label to a trimmed UTF-8 String (see ParadoxText.h).
 String paradoxLabelToUtf8(const char* label, int length){
-  String result;
-  for (int i = 0; i < length; i++)
-  {
-    uint8_t c = (uint8_t)label[i];
-    if (c >= 0x80)
-    {
-      result += paradoxCharsHigh[c - 0x80];
-    }
-    else if (c < 0x20 || c == 0x7F)
-    {
-      result += ' ';
-    }
-    else
-    {
-      result += (char)c;
-    }
-  }
-  result.trim();
-  return result;
+  char text[paradox::kLabelUtf8Size];
+  paradox::labelToUtf8((const uint8_t*)label, length, text, sizeof(text));
+  return String(text);
 }
 
 void answer_E0(){
@@ -808,7 +723,6 @@ void callback(char* topic, byte* payload, unsigned int length) {
   trc(F("Hey I got a callback "));
   // Conversion to a printable string
   payload[length] = '\0';
-  inPayload data;
   
   // Never trace the payload: commands carry the user code.
   String progEvent = String((char *)payload);
@@ -896,11 +810,10 @@ void callback(char* topic, byte* payload, unsigned int length) {
   }
     
   trc(F("parsing Recievied Json Data"));
-  data = Decodejson((char *)payload);
-  if (JsonParseError)
+  paradox::Command data;
+  if (!paradox::parseCommandJson((char *)payload, length, USE6DigitCode, data))
   {
     trc(F("Error parsing Json Command") );
-    JsonParseError=false;
     return;
   }
   trc(F("Json Data is ok "));
@@ -908,13 +821,13 @@ void callback(char* topic, byte* payload, unsigned int length) {
   if (!PanelConnected)
   {
     trc(F("Panel not logged in"));
-    if (doLogin(data) == ReplyTimeout)
+    if (doLogin(data.code) == ReplyTimeout)
     {
       // Only when the panel didn't answer. A rejected code is never retried:
       // repeated wrong codes can lock the keypad out.
       trc(F("No reply to login, trying once more"));
       publishRawBytes("retry login", NULL, 0);
-      doLogin(data);
+      doLogin(data.code);
     }
     trc(PanelConnected?"Panel logged in":"Panel login failed");
   }
@@ -924,53 +837,53 @@ void callback(char* topic, byte* payload, unsigned int length) {
   {
     trc(F("Problem connecting to panel"));
     sendMQTT(root_topicStatus, "{\"status\":\"Problem connecting to panel\"}" , false);
-  }else if (data.Command == 0x50  ) 
+  }else if (data.command == paradox::kCmdPanelStatus) 
   {
     trc(F("Running panel status command"));
-    if (data.Subcommand==0)
+    if (data.subcommand==0)
     {
      PanelStatus0();
     }
-    if (data.Subcommand==1)
+    if (data.subcommand==1)
     {
      PanelStatus1();
     }
   }
-  else if (data.Command == 0x91  )  {
+  else if (data.command == paradox::kCmdArmState)  {
     trc(F("Running ArmState"));
     sendArmStatus();
   }
-  else if (data.Command == 0x30)
+  else if (data.command == paradox::kCmdSetDate)
   {
     trc(F("Command Setdate"));
     panelSetDate();
   }
   
-  else if (data.Command != 0x00  )  {
+  else if (data.command != paradox::kCmdNone)  {
     trc(F("Running Command"));
     
     
     if (HomeKit)
     {
       SecuritySystemCurrentStates ts=SecuritySystemCurrentStates::DISARMED;
-      if (data.Command == Stay_Arm)
+      if (data.command == paradox::kCmdStayArm)
       {          
         ts=SecuritySystemCurrentStates::STAY_ARM;
       }
-      else if (data.Command == Sleep_Arm )
+      else if (data.command == paradox::kCmdSleepArm)
       {
         ts=SecuritySystemCurrentStates::NIGHT_ARM;
       }
-      else if (data.Command == Full_Arm )
+      else if (data.command == paradox::kCmdFullArm)
       {
         ts=SecuritySystemCurrentStates::AWAY_ARM;
       }
-      else if (data.Command == Disarm )
+      else if (data.command == paradox::kCmdDisarm)
       {
         ts=SecuritySystemCurrentStates::DISARMED;
       }
-      homekitStatus[data.Subcommand].TargetState = ts;
-      sendHomeBridgeState(data.Subcommand,SecuritySystemStates::SecuritySystemTargetState,ts);      
+      homekitStatus[data.subcommand].TargetState = ts;
+      sendHomeBridgeState(data.subcommand,SecuritySystemStates::SecuritySystemTargetState,ts);      
     }    
     ControlPanel(data);
   } 
@@ -981,59 +894,6 @@ void callback(char* topic, byte* payload, unsigned int length) {
   
   RunningCommand=false;
   
-}
-
-byte getPanelCommand(String data){
-  byte retval=0x00;
-
-  data.toLowerCase();
-  if (data == "stay" || data=="0")
-  {
-    retval = Stay_Arm; 
-  }
-  else if (data == "arm" || data=="1")
-  {    
-    retval= Full_Arm;
-  }
-  else if (data == "sleep" || data=="2")
-  {
-    retval= Sleep_Arm; 
-  }
-  else if (data == "disarm" || data == "3")
-  {
-   retval=Disarm;  
-  }
-  else if (data == "bypass" || data == "10")
-  {
-    retval=Bypass; 
-  }
-  else if (data == "pgm_on" || data == "pgmon")
-  {
-    retval = PGMon;
-  }
-  else if (data == "pgm_off" || data == "pgmoff")
-  {
-    retval = PGMoff;
-  }
-  else if (data == "panelstatus" )
-  {
-    retval=0x50;
-  }
-  else if (data == "setdate")
-  {
-    retval=0x30; 
-  }
-  else if (data == "armstate")
-  {
-    retval=0x91;
-  }
-  
-    if(TRACE)
-    {
-      Debug.print("returned command = ");
-      Debug.println(retval , HEX);
-    }
-  return retval;
 }
 
 void panelSetDate(){
@@ -1053,36 +913,9 @@ void panelSetDate(){
   
    
     
-     byte actualHour = timeinfo.tm_hour  & 0xFF;
-     byte actualMinute = timeinfo.tm_min  & 0xFF;
-     int fullYear = timeinfo.tm_year + 1900;
-     byte actualCentury = fullYear / 100;
-     byte actualyear = fullYear % 100;
-     byte actualMonth = (timeinfo.tm_mon+1)  & 0xFF;
-     byte actualday = timeinfo.tm_mday  & 0xFF;
-
-    
-
-     byte data[MessageLength] = {};
-     byte checksum;
-     memset(data, 0, sizeof(data));
-
-     data[0] = 0x30;
-     data[4] = actualCentury;     //Century (20 for 2026, as in the panel's event frames)
-     data[5] = actualyear;   //Year
-     data[6] = actualMonth;  //Month
-     data[7] = actualday;    //Day
-     data[8] = actualHour;   //Time
-     data[9] = actualMinute; // Minutes
-     data[33] = 0x05;
-
-     checksum = 0;
-     for (int x = 0; x < MessageLength - 1; x++)
-     {
-       checksum += data[x];
-     }
-
-     data[36] = checksumCalculate(checksum);
+     byte data[MessageLength];
+     paradox::buildSetDate(data, timeinfo.tm_year + 1900, timeinfo.tm_mon + 1, timeinfo.tm_mday,
+                           timeinfo.tm_hour, timeinfo.tm_min);
       trc("sending setDate command to panel");
       writePanelFrame(data);
       PanelReply reply = readSerialQuick(0x30, PanelControlReplyTimeoutMs);
@@ -1123,25 +956,10 @@ if (TRACE)
 
 }
 
-void ControlPanel(inPayload data){
-  byte armdata[MessageLength] = {};
-  byte checksum;
+void ControlPanel(const paradox::Command& data){
+  byte armdata[MessageLength];
+  paradox::buildControl(armdata, data.command, data.subcommand);
 
-  memset(armdata, 0, sizeof(armdata));
-
-  armdata[0] = 0x40;
-  armdata[2] = data.Command;
-  armdata[3] = data.Subcommand;
-  armdata[33] = 0x05;
-  armdata[34] = 0x00;
-  armdata[35] = 0x00;
-  checksum = 0;
-  for (int x = 0; x < MessageLength - 1; x++)
-  {
-    checksum += armdata[x];
-  }
-  armdata[36] = checksumCalculate(checksum);
-  
   trc(F("sending Arm command to panel"));
   writePanelFrame(armdata);
 
@@ -1160,42 +978,12 @@ void ControlPanel(inPayload data){
   }
 }
 
-void PanelDisconnect(){
-  byte data[MessageLength] = {};
-  byte checksum;
-  memset(data, 0, sizeof(data));
-
-  data[0] = 0x70;
-  data[2] = 0x05;
-  data[33] = 0x05;
-
-  checksum = 0;
-  for (int x = 0; x < MessageLength - 1; x++)
-  {
-    checksum += data[x];
-  }
-  data[36] = checksumCalculate(checksum);  
-  writePanelFrame(data);
-  
-}
-
 // Ask the panel for status block 0 or 1 (RAM address 0x80) and wait for the matching reply.
 // Reading status changes nothing, so when no reply comes it is asked once more.
 // ReplyOk: the reply is in inData.
 PanelReply requestStatusBlock(byte block){
-  byte data[MessageLength] = {};
-  byte checksum = 0;
-
-  data[0] = 0x50;
-  data[1] = 0x00;
-  data[2] = 0x80;
-  data[3] = block;
-  data[33] = 0x05;
-  for (int x = 0; x < MessageLength - 1; x++)
-  {
-    checksum += data[x];
-  }
-  data[36] = checksumCalculate(checksum);
+  byte data[MessageLength];
+  paradox::buildMemoryRead(data, paradox::kRamStatusBase + block);
 
   PanelReply reply = ReplyTimeout;
   for (int attempt = 1; attempt <= 2; attempt++)
@@ -1223,52 +1011,36 @@ void PanelStatus0(){
     sendMQTT(root_topicStatus, "{\"status\":\"No reply to panel status 0\"}", false);
     return;
   }
-   bool Timer_Loss = bitRead(inData[4],7);
-    bool PowerTrouble  = bitRead(inData[4],1);
-    bool ACFailureTroubleIndicator = bitRead(inData[6],1);
-    bool NoLowBatteryTroubleIndicator = bitRead(inData[6],0);
-    bool TelephoneLineTroubleIndicator = bitRead(inData[8],0);
-    int ACInputDCVoltageLevel = inData[15];
-    int PowerSupplyDCVoltageLevel =inData[16];
-    int BatteryDCVoltageLevel=inData[17];
+  paradox::SystemStatus status;
+  paradox::parseStatusBlock0((const uint8_t*)inData, status);
 
-        DynamicJsonDocument root(256);
-        //StaticJsonBuffer<256> jsonBuffer;
-        //JsonObject& root = jsonBuffer.createObject();
-        root["Timer_Loss"]=String(Timer_Loss);
-        root["PowerTrouble"]=String(PowerTrouble);
-        root["ACFailureTrouble"]=String(ACFailureTroubleIndicator);
-        root["TelephoneLineTrouble"]=String(TelephoneLineTroubleIndicator);
-        root["PSUDCVoltage"]=String(PowerSupplyDCVoltageLevel);
-        root["BatteryDCVoltage"]=String(BatteryDCVoltageLevel);
-        root["BatteryTrouble"]=String(NoLowBatteryTroubleIndicator);
-        root["ACInputDCVoltageLevel"]=String(ACInputDCVoltageLevel);
-        char output[256];
-        
-        serializeJson(root,output);
-        //root.printTo(output);
-        char topic[128];
-        sprintf(topic,"%s/PanelStatus0",root_topicStatus);
-        sendCharMQTT(topic,output ,false);  
-    
-    String Zonename ="";
-    int zcnt = 0;
-    
-    
-    sprintf(topic,"%s/ZoneStatus",root_topicStatus);
-    for (int i = 19 ; i <= 22;i++)
+  DynamicJsonDocument root(256);
+  root["Timer_Loss"]=String(status.timerLoss);
+  root["PowerTrouble"]=String(status.powerTrouble);
+  root["ACFailureTrouble"]=String(status.acFailure);
+  root["TelephoneLineTrouble"]=String(status.telephoneLine);
+  root["PSUDCVoltage"]=String(status.powerSupplyLevel);
+  root["BatteryDCVoltage"]=String(status.batteryLevel);
+  root["BatteryTrouble"]=String(status.batteryTrouble);
+  root["ACInputDCVoltageLevel"]=String(status.acInputLevel);
+  char output[256];
+  serializeJson(root,output);
+  char topic[128];
+  sprintf(topic,"%s/PanelStatus0",root_topicStatus);
+  sendCharMQTT(topic,output ,false);
+
+  // Zones in four messages of 8: {"Z1":0,...,"Z8":0}
+  sprintf(topic,"%s/ZoneStatus",root_topicStatus);
+  for (int first = 0; first < paradox::kZoneCount; first += 8)
+  {
+    DynamicJsonDocument zoneJson(256);
+    for (int zone = first; zone < first + 8; zone++)
     {
-      DynamicJsonDocument zoneJson(256);
-        strcpy(output,"");
-        for (int j = 0 ; j < 8;j++) 
-        {
-            Zonename = "Z" + String(++zcnt);       
-            zoneJson[Zonename] =  bitRead(inData[i],j);
-        }       
-        serializeJson(zoneJson,output);        
-        sendCharMQTT(topic,output,false); 
-        
+      zoneJson["Z" + String(zone + 1)] = status.zoneOpen[zone] ? 1 : 0;
     }
+    serializeJson(zoneJson,output);
+    sendCharMQTT(topic,output,false);
+  }
 }
 
 
@@ -1347,29 +1119,23 @@ void PanelStatus1(){
   }
 
   
- _PanelStatus1msg.Partition=0;
-  _PanelStatus1msg.Fire=bitRead(inData[17],7);
-  _PanelStatus1msg.Audible=bitRead(inData[17],6);
-  _PanelStatus1msg.Silent=bitRead(inData[17],5);
-  _PanelStatus1msg.AlarmFlg=bitRead(inData[17],4);
-  _PanelStatus1msg.StayFlg=bitRead(inData[17],2);
-  _PanelStatus1msg.SleepFlg=bitRead(inData[17],1);
-  _PanelStatus1msg.ArmFlg=bitRead(inData[17],0);
-  _PanelStatus1msg.zoneisbypassed=bool(bitRead(inData[18],3));
+  paradox::PartitionStatus partitions[2];
+  paradox::parseStatusBlock1((const uint8_t*)inData, partitions);
+  for (int partition = 0; partition < 2; partition++)
+  {
+    const paradox::PartitionStatus& p = partitions[partition];
+    _PanelStatus1msg.Partition = partition;
+    _PanelStatus1msg.Fire = p.fire;
+    _PanelStatus1msg.Audible = p.audible;
+    _PanelStatus1msg.Silent = p.silent;
+    _PanelStatus1msg.AlarmFlg = p.alarm;
+    _PanelStatus1msg.StayFlg = p.stay;
+    _PanelStatus1msg.SleepFlg = p.sleep;
+    _PanelStatus1msg.ArmFlg = p.arm;
+    _PanelStatus1msg.zoneisbypassed = p.zoneBypassed;
+    createPabelstatus1Message();
+  }
 
-  createPabelstatus1Message();
- _PanelStatus1msg.Partition=1;
-  _PanelStatus1msg.Fire=bitRead(inData[21],7);
-  _PanelStatus1msg.Audible=bitRead(inData[21],6);
-  _PanelStatus1msg.Silent=bitRead(inData[21],5);
-  _PanelStatus1msg.AlarmFlg=bitRead(inData[21],4);
-  _PanelStatus1msg.StayFlg=bitRead(inData[21],2);
-  _PanelStatus1msg.SleepFlg=bitRead(inData[21],1);
-  _PanelStatus1msg.ArmFlg=bitRead(inData[21],0);
-  _PanelStatus1msg.zoneisbypassed=bool(bitRead(inData[22],3));
-
-  createPabelstatus1Message(); 
-    
   sendArmStatus();
 }
 
@@ -1377,39 +1143,13 @@ void PanelStatus1(){
 
 // Log in to the panel. ReplyTimeout means the panel didn't answer (worth one more try);
 // ReplyError means it answered with an error, for example a wrong user code.
-PanelReply doLogin(inPayload _inpayload){
-  byte data[MessageLength] = {};
-  byte data1[MessageLength] = {};
-  byte checksum;
+PanelReply doLogin(const paradox::UserCode& code){
+  byte data[MessageLength];
+  byte data1[MessageLength];
 
   trc(F("Running doLogin Function"));
-
-  memset(data, 0, sizeof(data));
-  memset(data1, 0, sizeof(data1));
- 
-  //memset(data1, 0, sizeof(data1));
-
-  
-  data[0] = 0x5f;
-  data[1] = 0x20;
-  data[33] = 0x05;
-  data[34] = 0x00;
-  data[35] = 0x00;
-
-  checksum = 0;
-
-  for (int x = 0; x < MessageLength - 1; x++)
-  {
-    checksum += data[x];
-  }
-  data[36] = checksumCalculate(checksum);
-   trc(F("sending command 0x5f to panel"));
-   if (TRACE)
-      {
-        Debug.println("DOLOGIN: DATA");
-        for (int i = 0; i < sizeof(data1); i++) Debug.println(data[i], HEX);
-        Debug.println();
-      }
+  paradox::buildStartCommunication(data);
+  trc(F("sending command 0x5f to panel"));
 
     writePanelFrame(data);
     sleep(1);
@@ -1422,33 +1162,7 @@ PanelReply doLogin(inPayload _inpayload){
 
     
     trc(F("got callback from 0x5f command"));
-      data1[0] = 0x00;
-      data1[4] = inData[4];
-      data1[5] = inData[5];
-      data1[6] = inData[6];
-      data1[7] = inData[7];
-      data1[8] = inData[8];
-      data1[9] = inData[9];
-      //data1[10] = pass1; //panel pc password digit 1 & 2
-      //data1[11] = pass2; //panel pc password digit 3 & 4
-      data1[10] = 0x00;
-      data1[11] = 0x00;
-      data1[13] = 0x55;
-      data1[14] = _inpayload.PcPasswordFirst2Digits; //panel pc password digit 1 & 2
-      data1[15] = _inpayload.PcPasswordSecond2Digits; //panel pc password digit 3 & 4
-      if (USE6DigitCode)
-      data1[16] = _inpayload.PcPasswordThird2Digits; //panel pc password digit 3 & 4
-
-      data1[33] = 0x05;
-
-     
-      checksum = 0;
-      for (int x = 0; x < MessageLength - 1; x++)
-      {
-        checksum += data1[x];
-      }
-      data1[36] = checksumCalculate(checksum);
-      
+      paradox::buildLogin(data1, (const uint8_t*)inData, code, USE6DigitCode);
       trc("sending command 0x00 to panel");
       // Never trace this frame: bytes 14-16 carry the user code.
 
@@ -1467,101 +1181,6 @@ PanelReply doLogin(inPayload _inpayload){
       
       trc(F("Panel login complete"));
       return loginReply;
-}
-
-struct inPayload Decodejson(char *Payload){
-  inPayload indata;
-  //DynamicJsonBuffer jsonBuffer;
-  //JsonObject &root = jsonBuffer.parseObject(Payload);
-  DynamicJsonDocument root(256);
-  auto deserializeError = deserializeJson(root,Payload,256);
-
-  if (deserializeError)
-  {
-    indata = {0x00,0x00,0x00,0x00};
-    trc("JSON parsing failed!");
-    JsonParseError=true;
-    return indata;
-  }
-  else
-  {
-    char charpass1[4];
-    char charpass2[4];
-    
-    char charsubcommand[4];
-   
-    String command="";
-    String subcommand="";
-    String password = root["password"];
-    
-    
-    if (root.containsKey("Subcommand"))
-    {
-      subcommand = root["Subcommand"].as<String>();
-    }else
-    {
-      subcommand = "0";
-    }
-    
-    if (root.containsKey("Command"))
-    {
-       command = root["Command"].as<String>();
-    }
-    
-    if (root.containsKey("SecuritySystemTargetState"))
-    {
-        command=root["SecuritySystemTargetState"].as<String>();
-    }
-
-    String pass1 = password.substring(0, 2);
-    String pass2 = password.substring(2, 4);
-
-    byte PanelPassword3=0xFF;
-    if (USE6DigitCode)
-    {
-      char charpass3[4];
-      String pass3 = password.substring(4, 6);
-      pass3.toCharArray(charpass3, 4);
-      unsigned long passNumber3 = strtoul(charpass3, NULL, 16);
-      if (passNumber3 < 10)
-        passNumber3 = passNumber3 + 160;
-      PanelPassword3 = passNumber3 & 0xFF; 
-    }
-
-    // trc(pass1);
-    // trc(pass2);
-
-    pass1.toCharArray(charpass1, 4);
-    pass2.toCharArray(charpass2, 4);
-    subcommand.toCharArray(charsubcommand,4);
-
-    unsigned long number1 = strtoul(charpass1, NULL, 16);
-    unsigned long number2 = strtoul(charpass2, NULL, 16);
-    unsigned long number3 = strtoul(charsubcommand, NULL, 0);
-    
-    
-
-
-    if (number2 < 10)
-     number2 = number2 + 160;
-
-    if (number1 < 10)
-      number1 = number1 + 160;
-
-   
-
-    byte PanelPassword1 = number1 & 0xFF; 
-    byte PanelPassword2 = number2 & 0xFF; 
-    byte SubCommand = number3 & 0xFF;
-
-
-    byte CommandB = getPanelCommand(command) ;
-  
-    inPayload data1 = {PanelPassword1, PanelPassword2, PanelPassword3, CommandB, SubCommand};
-
-    return data1;
-  }
-  return indata;
 }
 
 void serial_flush_buffer(){

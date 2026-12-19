@@ -1,0 +1,238 @@
+// Tests for lib/ParadoxProtocol. They run on the computer: pio test -e native
+// Only made-up frames here: no real panel IDs, labels or codes.
+#include <ParadoxCommand.h>
+#include <ParadoxFrame.h>
+#include <ParadoxStatus.h>
+#include <ParadoxText.h>
+#include <string.h>
+#include <unity.h>
+
+using namespace paradox;
+
+void setUp() {}
+void tearDown() {}
+
+// A frame with the given leading bytes, zeros elsewhere and a correct checksum.
+static void makeFrame(uint8_t* frame, const uint8_t* head, int headLength) {
+  memset(frame, 0, kFrameLength);
+  memcpy(frame, head, headLength);
+  frame[kFrameLength - 1] = frameChecksum(frame);
+}
+
+static void test_start_frame() {
+  uint8_t f[kFrameLength];
+  buildStartCommunication(f);
+  TEST_ASSERT_EQUAL_HEX8(0x5F, f[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x20, f[1]);
+  TEST_ASSERT_EQUAL_HEX8(0x05, f[33]);
+  TEST_ASSERT_EQUAL_HEX8(0x84, f[36]);  // the loopback test showed "5F 20 00 ... 05 00 00 84"
+}
+
+static void test_memory_read_frames() {
+  uint8_t f[kFrameLength];
+  buildMemoryRead(f, kRamStatusBase + 0);
+  const uint8_t status0[] = {0x50, 0x00, 0x80, 0x00};
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(status0, f, 4);
+  TEST_ASSERT_EQUAL_HEX8(0x05, f[33]);
+  TEST_ASSERT_EQUAL_HEX8(0xD5, f[36]);
+
+  buildMemoryRead(f, kRamStatusBase + 1);
+  TEST_ASSERT_EQUAL_HEX8(0x01, f[3]);
+  TEST_ASSERT_EQUAL_HEX8(0xD6, f[36]);
+
+  buildMemoryRead(f, 0x0730);
+  TEST_ASSERT_EQUAL_HEX8(0x07, f[2]);
+  TEST_ASSERT_EQUAL_HEX8(0x30, f[3]);
+  TEST_ASSERT_EQUAL_HEX8(0x8C, f[36]);
+}
+
+static void test_control_and_setdate_frames() {
+  uint8_t f[kFrameLength];
+  buildControl(f, kCmdDisarm, 1);
+  TEST_ASSERT_EQUAL_HEX8(0x40, f[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x05, f[2]);
+  TEST_ASSERT_EQUAL_HEX8(0x01, f[3]);
+  TEST_ASSERT_EQUAL_HEX8(0x4B, f[36]);
+
+  buildSetDate(f, 2026, 12, 19, 13, 36);
+  const uint8_t date[] = {0x30, 0, 0, 0, 20, 26, 12, 19, 13, 36};
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(date, f, 10);
+  TEST_ASSERT_EQUAL_HEX8(0xB3, f[36]);
+}
+
+static void test_login_frame() {
+  uint8_t reply[kFrameLength];
+  const uint8_t head[] = {0x00, 0, 0, 0, 0x41, 0x04, 0x92, 0x04, 0x12, 0x34};
+  makeFrame(reply, head, sizeof(head));
+
+  UserCode code = parseUserCode("1234", false);
+  uint8_t f[kFrameLength];
+  buildLogin(f, reply, code, false);
+  TEST_ASSERT_EQUAL_HEX8(0x00, f[0]);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(head + 4, f + 4, 6);
+  TEST_ASSERT_EQUAL_HEX8(0x00, f[10]);  // PC password 0000
+  TEST_ASSERT_EQUAL_HEX8(0x00, f[11]);
+  TEST_ASSERT_EQUAL_HEX8(0x55, f[13]);
+  TEST_ASSERT_EQUAL_HEX8(0x12, f[14]);
+  TEST_ASSERT_EQUAL_HEX8(0x34, f[15]);
+  TEST_ASSERT_EQUAL_HEX8(0x00, f[16]);
+  TEST_ASSERT_EQUAL_HEX8(0x05, f[33]);
+  TEST_ASSERT_EQUAL_HEX8(frameChecksum(f), f[36]);
+
+  buildLogin(f, reply, parseUserCode("123456", true), true);
+  TEST_ASSERT_EQUAL_HEX8(0x56, f[16]);
+}
+
+static void test_frame_validation() {
+  uint8_t f[kFrameLength];
+  const uint8_t event[] = {0xE0, 0x14, 0x1A, 0x0C, 0x13, 0x0D, 0x24, 0x01, 0x03};
+  makeFrame(f, event, sizeof(event));
+  TEST_ASSERT_TRUE(isValidFrame(f));
+
+  f[36] ^= 1;  // wrong checksum
+  TEST_ASSERT_FALSE(isValidFrame(f));
+
+  memset(f, 0, kFrameLength);  // all zeros has a correct checksum, but isn't a frame
+  TEST_ASSERT_FALSE(isValidFrame(f));
+
+  const uint8_t unknownType[] = {0x20, 0x01};
+  makeFrame(f, unknownType, sizeof(unknownType));
+  TEST_ASSERT_FALSE(isValidFrame(f));
+}
+
+static void test_label_to_utf8() {
+  char out[kLabelUtf8Size];
+  const uint8_t plain[16] = {'Z', 'o', 'n', 'e', ' ', 'A', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
+  TEST_ASSERT_EQUAL(6, labelToUtf8(plain, 16, out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("Zone A", out);
+
+  const uint8_t accented[16] = {' ', ' ', 'c', 'a', 'f', 0x96, 0x01, ' '};
+  labelToUtf8(accented, 16, out, sizeof(out));
+  TEST_ASSERT_EQUAL_STRING("caf\xC3\xA9", out);  // café; leading, trailing and control characters dropped
+
+  char small[4];
+  labelToUtf8(plain, 16, small, sizeof(small));
+  TEST_ASSERT_EQUAL_STRING("Zon", small);
+}
+
+static void test_user_code() {
+  UserCode c = parseUserCode("1234", false);
+  TEST_ASSERT_EQUAL_HEX8(0x12, c.bytes[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x34, c.bytes[1]);
+  TEST_ASSERT_EQUAL_HEX8(0xFF, c.bytes[2]);
+
+  c = parseUserCode("0000", false);  // a pair below 10 gets 0xA0 added
+  TEST_ASSERT_EQUAL_HEX8(0xA0, c.bytes[0]);
+  TEST_ASSERT_EQUAL_HEX8(0xA0, c.bytes[1]);
+
+  c = parseUserCode("0512", false);
+  TEST_ASSERT_EQUAL_HEX8(0xA5, c.bytes[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x12, c.bytes[1]);
+
+  c = parseUserCode("12", false);  // a missing pair counts as 0
+  TEST_ASSERT_EQUAL_HEX8(0xA0, c.bytes[1]);
+
+  c = parseUserCode("123456", true);
+  TEST_ASSERT_EQUAL_HEX8(0x56, c.bytes[2]);
+}
+
+static void test_command_names_and_subcommands() {
+  TEST_ASSERT_EQUAL_HEX8(kCmdFullArm, commandFromName("ARM"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdDisarm, commandFromName("Disarm"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdDisarm, commandFromName("3"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdStayArm, commandFromName("stay"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdSleepArm, commandFromName("sleep"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdBypass, commandFromName("10"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdPgmOn, commandFromName("PGM_ON"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdPgmOff, commandFromName("pgmoff"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdPanelStatus, commandFromName("PanelStatus"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdSetDate, commandFromName("setdate"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdArmState, commandFromName("armstate"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdNone, commandFromName("arming"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdNone, commandFromName(""));
+
+  TEST_ASSERT_EQUAL(0, parseSubcommand("0"));
+  TEST_ASSERT_EQUAL(31, parseSubcommand("31"));
+  TEST_ASSERT_EQUAL(1, parseSubcommand("0x1F"));  // only 3 characters are read
+  TEST_ASSERT_EQUAL(8, parseSubcommand("010"));   // a leading 0 means octal
+  TEST_ASSERT_EQUAL(0, parseSubcommand("abc"));
+}
+
+static void test_command_json() {
+  Command c;
+  char json1[] = "{\"password\":\"1234\",\"Command\":\"disarm\",\"Subcommand\":\"1\"}";
+  TEST_ASSERT_TRUE(parseCommandJson(json1, strlen(json1), false, c));
+  TEST_ASSERT_EQUAL_HEX8(0x12, c.code.bytes[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x34, c.code.bytes[1]);
+  TEST_ASSERT_EQUAL_HEX8(kCmdDisarm, c.command);
+  TEST_ASSERT_EQUAL(1, c.subcommand);
+
+  char json2[] = "{\"password\":\"1234\",\"Command\":\"arm\",\"SecuritySystemTargetState\":3,\"Subcommand\":1}";
+  TEST_ASSERT_TRUE(parseCommandJson(json2, strlen(json2), false, c));
+  TEST_ASSERT_EQUAL_HEX8(kCmdDisarm, c.command);  // HomeKit state wins
+  TEST_ASSERT_EQUAL(1, c.subcommand);
+
+  char json3[] = "{\"Command\":\"panelstatus\"}";
+  TEST_ASSERT_TRUE(parseCommandJson(json3, strlen(json3), false, c));
+  TEST_ASSERT_EQUAL_HEX8(kCmdPanelStatus, c.command);
+  TEST_ASSERT_EQUAL(0, c.subcommand);
+  TEST_ASSERT_EQUAL_HEX8(0xA0, c.code.bytes[0]);  // no password
+
+  char bad[] = "{\"password\":";
+  TEST_ASSERT_FALSE(parseCommandJson(bad, strlen(bad), false, c));
+}
+
+static void test_status_blocks() {
+  uint8_t f[kFrameLength] = {0x51, 0x00, 0x80, 0x00};
+  f[4] = 0x82;
+  f[6] = 0x03;
+  f[8] = 0x01;
+  f[15] = 207;
+  f[16] = 152;
+  f[17] = 148;
+  f[19] = 0x04;
+  f[22] = 0x80;
+  SystemStatus s;
+  parseStatusBlock0(f, s);
+  TEST_ASSERT_TRUE(s.timerLoss);
+  TEST_ASSERT_TRUE(s.powerTrouble);
+  TEST_ASSERT_TRUE(s.acFailure);
+  TEST_ASSERT_TRUE(s.batteryTrouble);
+  TEST_ASSERT_TRUE(s.telephoneLine);
+  TEST_ASSERT_EQUAL(207, s.acInputLevel);
+  TEST_ASSERT_EQUAL(152, s.powerSupplyLevel);
+  TEST_ASSERT_EQUAL(148, s.batteryLevel);
+  TEST_ASSERT_FALSE(s.zoneOpen[0]);
+  TEST_ASSERT_TRUE(s.zoneOpen[2]);   // zone 3
+  TEST_ASSERT_TRUE(s.zoneOpen[31]);  // zone 32
+
+  uint8_t g[kFrameLength] = {0x51, 0x00, 0x80, 0x01};
+  g[17] = 0x15;
+  g[18] = 0x08;
+  g[21] = 0x02;
+  PartitionStatus p[2];
+  parseStatusBlock1(g, p);
+  TEST_ASSERT_TRUE(p[0].alarm);
+  TEST_ASSERT_TRUE(p[0].stay);
+  TEST_ASSERT_TRUE(p[0].arm);
+  TEST_ASSERT_FALSE(p[0].sleep);
+  TEST_ASSERT_TRUE(p[0].zoneBypassed);
+  TEST_ASSERT_TRUE(p[1].sleep);
+  TEST_ASSERT_FALSE(p[1].arm);
+  TEST_ASSERT_FALSE(p[1].zoneBypassed);
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_start_frame);
+  RUN_TEST(test_memory_read_frames);
+  RUN_TEST(test_control_and_setdate_frames);
+  RUN_TEST(test_login_frame);
+  RUN_TEST(test_frame_validation);
+  RUN_TEST(test_label_to_utf8);
+  RUN_TEST(test_user_code);
+  RUN_TEST(test_command_names_and_subcommands);
+  RUN_TEST(test_command_json);
+  RUN_TEST(test_status_blocks);
+  return UNITY_END();
+}

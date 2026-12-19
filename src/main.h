@@ -20,6 +20,10 @@
 #include <AsyncTCP.h>
 #include <ESP32SSDP.h>
 #include <ParadoxEvents.h>
+#include <ParadoxCommand.h>
+#include <ParadoxFrame.h>
+#include <ParadoxStatus.h>
+#include <ParadoxText.h>
 #include <time.h>
 #include <SimpleTimer.h>
 
@@ -45,16 +49,7 @@
 const char* ntpServer = "pool.ntp.org";
 
 
-#define Stay_Arm  0x01
-#define Stay_Arm2 0x02
-#define Sleep_Arm 0x03
-#define Full_Arm 0x04
-#define Disarm  0x05
-#define Bypass 0x10
-#define PGMon 0x32
-#define PGMoff 0x33
-
-#define MessageLength 37
+#define MessageLength paradox::kFrameLength
 
 // Receive buffer for the panel serial port. 1024 bytes hold about 1 s of panel data at 9600 baud
 // (960 bytes/s), so short Wi-Fi or MQTT stalls in the main loop don't drop panel bytes. Core default: 256.
@@ -130,9 +125,8 @@ void subscribing(char* topicName);
 void readSerial();
 void answer_E0();
 boolean reconnect();
-struct inPayload Decodejson(char *Payload);
-PanelReply doLogin(inPayload _inpayload);
-void ControlPanel(inPayload data);
+PanelReply doLogin(const paradox::UserCode& code);
+void ControlPanel(const paradox::Command& data);
 void PanelStatus0();
 void PanelStatus1();
 void panelSetDate();
