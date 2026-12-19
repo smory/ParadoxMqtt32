@@ -21,6 +21,7 @@ char Mqtt_Username[50];
 char Mqtt_Password[50];
 
 long lastReconnectAttempt = 0;
+void (*onMqttConnected)() = NULL;
 
 void SetupMqttServer()
 {
@@ -82,6 +83,10 @@ boolean reconnect() {
       char topicNameRec[50];
       sprintf(topicNameRec, "%s/%s", Hostname, def_topicIn);
       subscribing(topicNameRec);
+      if (onMqttConnected != NULL)
+      {
+        onMqttConnected();
+      }
     } else {
       trc("failed, rc=");
       trc(String(client.state()));

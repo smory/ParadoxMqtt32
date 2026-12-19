@@ -1,0 +1,96 @@
+#include "HassDiscovery.h"
+
+#include <ArduinoJson.h>
+#include <stdio.h>
+
+namespace hass {
+
+void configTopic(char* out, size_t outSize, const char* prefix, const char* component, const char* nodeId,
+                 const char* objectId) {
+  snprintf(out, outSize, "%s/%s/%s/%s/config", prefix, component, nodeId, objectId);
+}
+
+// Fields every entity has: unique ID, availability and the device.
+static void addCommon(JsonDocument& doc, const Device& device, const char* objectId, char* uniqueId,
+                      size_t uniqueIdSize) {
+  snprintf(uniqueId, uniqueIdSize, "%s_%s", device.nodeId, objectId);
+  doc["unique_id"] = (const char*)uniqueId;
+  doc["availability_topic"] = device.availabilityTopic;
+  doc["payload_available"] = "ON";
+  doc["payload_not_available"] = "OFF";
+  JsonObject dev = doc.createNestedObject("device");
+  JsonArray ids = dev.createNestedArray("identifiers");
+  ids.add(device.nodeId);
+  dev["name"] = device.name;
+  dev["manufacturer"] = "Paradox";
+  dev["model"] = device.model;
+  dev["sw_version"] = device.swVersion;
+}
+
+static size_t finish(JsonDocument& doc, char* out, size_t outSize) {
+  if (doc.overflowed() || measureJson(doc) >= outSize) {
+    if (outSize > 0) {
+      out[0] = 0;
+    }
+    return 0;
+  }
+  return serializeJson(doc, out, outSize);
+}
+
+size_t zoneConfig(char* out, size_t outSize, const Device& device, int zone, const char* stateTopic,
+                  const char* deviceClass) {
+  StaticJsonDocument<768> doc;
+  char objectId[16];
+  snprintf(objectId, sizeof(objectId), "zone%d", zone);
+  char name[16];
+  snprintf(name, sizeof(name), "Zone %d", zone);
+  char uniqueId[64];
+
+  doc["name"] = (const char*)name;
+  doc["state_topic"] = stateTopic;
+  doc["payload_on"] = "ON";
+  doc["payload_off"] = "OFF";
+  if (deviceClass != NULL) {
+    doc["device_class"] = deviceClass;
+  }
+  addCommon(doc, device, objectId, uniqueId, sizeof(uniqueId));
+  return finish(doc, out, outSize);
+}
+
+size_t alarmPanelConfig(char* out, size_t outSize, const Device& device, int partition, const char* stateTopic,
+                        const char* commandTopic) {
+  StaticJsonDocument<1024> doc;
+  char objectId[16];
+  snprintf(objectId, sizeof(objectId), "partition%d", partition);
+  char name[24];
+  if (partition == 0) {
+    snprintf(name, sizeof(name), "Alarm");
+  } else {
+    snprintf(name, sizeof(name), "Alarm partition %d", partition);
+  }
+  char commandTemplate[96];
+  snprintf(commandTemplate, sizeof(commandTemplate),
+           "{\"password\":\"{{ code }}\",\"Command\":\"{{ action }}\",\"Subcommand\":\"%d\"}", partition);
+  char uniqueId[64];
+
+  doc["name"] = (const char*)name;
+  doc["state_topic"] = stateTopic;
+  doc["value_template"] = "{{ 'arming' if value == 'pending' else value }}";
+  doc["command_topic"] = commandTopic;
+  doc["command_template"] = (const char*)commandTemplate;
+  doc["code"] = "REMOTE_CODE";
+  doc["code_arm_required"] = true;
+  doc["code_disarm_required"] = true;
+  doc["payload_disarm"] = "disarm";
+  doc["payload_arm_home"] = "stay";
+  doc["payload_arm_away"] = "arm";
+  doc["payload_arm_night"] = "sleep";
+  JsonArray features = doc.createNestedArray("supported_features");
+  features.add("arm_home");
+  features.add("arm_away");
+  features.add("arm_night");
+  addCommon(doc, device, objectId, uniqueId, sizeof(uniqueId));
+  return finish(doc, out, outSize);
+}
+
+}  // namespace hass

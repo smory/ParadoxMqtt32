@@ -178,11 +178,7 @@ static void runPanelCommand(const paradox::Command& data){
   readZoneDefinitionsIfNeeded(data.command == paradox::kCmdReadZones);
 }
 
-void callback(char* topic, byte* payload, unsigned int length) {
-  if (strcmp(topic, root_topicIn) != 0)
-  {
-    return;
-  }
+void handleInMessage(byte* payload, unsigned int length) {
   if (RunningCommand)
   {
     trc("Command already Running exiting");

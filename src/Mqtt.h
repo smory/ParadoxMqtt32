@@ -25,6 +25,9 @@ extern char Mqtt_Password[50];
 
 extern long lastReconnectAttempt;
 
+// Called after every (re)connect, once LWT ON is published and the in topic is subscribed. May be NULL.
+extern void (*onMqttConnected)();
+
 void SetupMqttServer();
 void SetupMqttTopics();
 

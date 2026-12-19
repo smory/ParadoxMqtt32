@@ -8,7 +8,6 @@
 #include <WiFi.h>
 #include <WiFiManager.h>
 
-#include "CommandHandler.h"
 #include "Log.h"
 #include "Mqtt.h"
 
@@ -93,7 +92,6 @@ void setup_wifi(){
   trc(F("Setting Mqtt Server connection"));
   unsigned int mqtt_port_x = atoi(Mqtt_ServerPort);
   client.setServer(Mqtt_ServerAddress, mqtt_port_x);
-  client.setCallback(callback);
 
   reconnect();
 

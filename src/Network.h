@@ -11,7 +11,8 @@ extern WebServer HTTP;
 // Mount SPIFFS and load the MQTT settings from /config.json.
 void mountfs();
 
-// Join Wi-Fi (opening the setup portal when needed), save portal settings and connect to MQTT.
+// Join Wi-Fi (opening the setup portal when needed), save portal settings and connect to MQTT
+// (set the MQTT callback before).
 void setup_wifi();
 
 // HTTP server (/ and /description.xml), SSDP and mDNS.

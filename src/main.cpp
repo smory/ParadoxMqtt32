@@ -6,6 +6,7 @@
 //   ArmState       arm state for Home Assistant and HomeKit
 //   Zones          which zones the panel uses (zone definitions, cached in /zones.json)
 //   CommandHandler messages on the in topic
+//   Discovery      Home Assistant MQTT discovery
 //   Mqtt           broker connection and publishing
 //   Network        Wi-Fi setup portal, saved settings, HTTP/SSDP/mDNS, OTA
 //   lib/ParadoxProtocol  frame layouts and parsing (unit tested: pio test -e native)
@@ -15,6 +16,8 @@
 
 #include "main.h"
 #include "ArmState.h"
+#include "CommandHandler.h"
+#include "Discovery.h"
 #include "Log.h"
 #include "Mqtt.h"
 #include "Network.h"
@@ -27,6 +30,17 @@ bool OTAUpdate = 1;
 bool SendEventDescriptions = 1;
 
 static SimpleTimer timer;
+
+static void onMqttMessage(char* topic, byte* payload, unsigned int length){
+  if (strcmp(topic, root_topicIn) == 0)
+  {
+    handleInMessage(payload, length);
+  }
+  else
+  {
+    handleDiscoveryMessage(topic, payload, length);
+  }
+}
 
 void setup() {
   SetupMqttServer();
@@ -53,6 +67,9 @@ void setup() {
   mountfs();
   loadZoneDefinitions();
 
+  client.setBufferSize(MqttBufferSize);
+  client.setCallback(onMqttMessage);
+  onMqttConnected = startDiscovery;
   setup_wifi();
   StartSSDP();
 

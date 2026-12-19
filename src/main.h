@@ -67,6 +67,15 @@ const int ArmStateRefresh = 0;  // will send arm state every 30 seconds dont use
 #define def_topicHassio "hassio"
 #define def_topicArmHomekit "HomeKit"
 
+// Home Assistant MQTT discovery (needs Hassio): the bridge announces the alarm panel and the zones in use, so
+// Home Assistant creates the entities by itself. The broker user needs write access to
+// <prefix>/+/<Hostname>/# and read access to <prefix>/status.
+const bool UseHassDiscovery = 1;
+#define HassDiscoveryPrefix "homeassistant"
+
+// MQTT packet buffer (PubSubClient's default is 256 bytes, too small for discovery messages)
+#define MqttBufferSize 1024
+
 // Settings that commands on the in topic can change at runtime (defined in main.cpp):
 // trace=1/0 (trace output on the USB serial port, default off), ota=1/0 (default on), and
 // sendeventdescriptions=1/0 (event descriptions in the out messages, default on; they can slow down

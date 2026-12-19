@@ -3,6 +3,7 @@
 #include <FS.h>
 #include <SPIFFS.h>
 
+#include "Discovery.h"
 #include "Log.h"
 #include "Mqtt.h"
 #include "PanelCommands.h"
@@ -125,6 +126,7 @@ void readZoneDefinitionsIfNeeded(bool force){
   if (changed)
   {
     saveZoneDefinitions();
+    publishDiscovery(true);
   }
   sendMQTT(root_topicStatus, "{\"status\":\"Zone definitions read\",\"zones\":" + String(enabledZoneCount()) + "}", false);
 }
