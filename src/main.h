@@ -57,6 +57,10 @@ const char* ntpServer = "pool.ntp.org";
 
 #define MessageLength 37
 
+// Receive buffer for the panel serial port. 1024 bytes hold about 1 s of panel data at 9600 baud
+// (960 bytes/s), so short Wi-Fi or MQTT stalls in the main loop don't drop panel bytes. Core default: 256.
+#define PanelRxBufferSize 1024
+
 #define LED LED_BUILTIN
 
 

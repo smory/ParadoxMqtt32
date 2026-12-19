@@ -1749,6 +1749,9 @@ void setup() {
 
   
   ParadoxSerial.begin(9600 ,SERIAL_8N1);
+  // Must come after begin() in Arduino core 1.0.6: it resizes the existing receive queue,
+  // and before begin() it does nothing.
+  ParadoxSerial.setRxBufferSize(PanelRxBufferSize);
   
   Debug.begin(9600,SERIAL_8N1);
 
