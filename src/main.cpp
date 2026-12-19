@@ -241,33 +241,53 @@ void StartSSDP(){
   
 }
 
-void readSerialQuick(){
- // Wait at most 3 s for a full reply, so a silent panel cannot hang the main loop
- unsigned long waitStart = millis();
- while (ParadoxSerial.available()<37  )
+// Wait for the panel's reply to a command whose reply starts with expectedReply (high nibble).
+// The panel can send events (0xEx frames) before the reply, for example the software log-on
+// event right after login. Those are handled as normal events and the wait goes on.
+// Returns true with the reply in inData. Returns false on an error reply (0x7x, kept in inData)
+// or when no reply arrives within 3 s (inData cleared), so a silent panel cannot hang the main loop.
+bool readSerialQuick(byte expectedReply){
+  unsigned long waitStart = millis();
+  while (millis() - waitStart <= 3000)
   {
-    if (millis() - waitStart > 3000)
+    if (ParadoxSerial.available() < MessageLength)
     {
-      trc("readSerialQuick timed out");
-      memset(inData,0,sizeof(inData));
-      return;
+      yield();
+      continue;
     }
-    yield();
-  }
-  {
+
     memset(inData,0,sizeof(inData));
     trc("Reading readSerialQuick");
-      pindex=0;
-  
-      while(pindex < 37) // Paradox packet is 37 bytes 
-      {
+    for (pindex = 0; pindex < MessageLength; pindex++) // Paradox packet is 37 bytes
+    {
+      inData[pindex] = ParadoxSerial.read();
+    }
+    inData[pindex]=0x00; // Make it print-friendly
+    trc("readSerialQuick data is");
+    traceInData();
 
-          inData[pindex++]=ParadoxSerial.read();  
-      } 
-      inData[pindex]=0x00; // Make it print-friendly
-      trc("readSerialQuick data is");
-      traceInData();
+    byte frameType = inData[0] & 0xF0;
+    if (frameType == 0xE0)
+    {
+      trc(F("Event received while waiting for a reply"));
+      answer_E0();
+      continue;
+    }
+    if (frameType == expectedReply)
+    {
+      return true;
+    }
+    if (frameType == 0x70)
+    {
+      trc(F("Panel returned an error"));
+      return false;
+    }
+    trc(F("Unexpected reply ignored"));
   }
+
+  trc("readSerialQuick timed out");
+  memset(inData,0,sizeof(inData));
+  return false;
 }
 
 void updateArmStatus(byte event, byte sub_event, byte partition){
@@ -969,8 +989,12 @@ void PanelStatus0(){
   trc(F("sending Panel Status 0 command to panel"));
   ParadoxSerial.write(data, MessageLength);  
 
-
-   readSerialQuick();
+  if (!readSerialQuick(0x50))
+  {
+    trc(F("No reply to Panel Status 0"));
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to panel status 0\"}", false);
+    return;
+  }
    bool Timer_Loss = bitRead(inData[4],7);
     bool PowerTrouble  = bitRead(inData[4],1);
     bool ACFailureTroubleIndicator = bitRead(inData[6],1);
@@ -1107,7 +1131,12 @@ void PanelStatus1(){
   
   ParadoxSerial.write(data, MessageLength);
   
-  readSerialQuick();
+  if (!readSerialQuick(0x50))
+  {
+    trc(F("No reply to Panel Status 1"));
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to panel status 1\"}", false);
+    return;
+  }
 
   
  _PanelStatus1msg.Partition=0;
@@ -1174,7 +1203,11 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
 
     ParadoxSerial.write(data, MessageLength);
     sleep(1);
-    readSerialQuick();
+    if (!readSerialQuick(0x00))
+    {
+      trc(F("No reply to 0x5f command"));
+      return;
+    }
 
     
     trc(F("got callback from 0x5f command"));
@@ -1216,8 +1249,7 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
       ParadoxSerial.write(data1, MessageLength);  
       sleep(1);
            
-      readSerialQuick();
-      if ((inData[0] & 0xF0) == 0x10)
+      if (readSerialQuick(0x10))
       {
         PanelConnected = true;
         trc(F("Panel login success"));
