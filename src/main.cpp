@@ -500,11 +500,7 @@ void updateArmStatus(byte event, byte sub_event, byte partition){
 }
 void sendMQTT(String topicNameSend, String dataStr,bool  retain){
     handleMqttKeepAlive();
-    char topicStrSend[256];
-    topicNameSend.toCharArray(topicStrSend,256);
-    char dataStrSend[200];
-    dataStr.toCharArray(dataStrSend,256);
-    boolean pubresult = client.publish(topicStrSend,dataStrSend ,retain);
+    boolean pubresult = client.publish(topicNameSend.c_str(), dataStr.c_str(), retain);
     if (TRACE)
      {
       Debug.print("Sent:");
