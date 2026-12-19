@@ -32,10 +32,47 @@ After flashing the ESP board, connect to it's Wi-Fi (_paradox32CTL_ password: co
 
 | Topic                       | Notes                                                     |
 |-----------------------------|-----------------------------------------------------------|
-| paradox32CTL/hassio/y/zoneX | Where x is zone number from 1-32                          |
-| paradox32CTL/hassio/y/zoneX | Gives values ON/OFF                                       |
-| paradox32CTL/hassio/Arm/y   | Gives values: disarmed, armed_home, armed_away, triggered |
+| paradox32CTL/hassio/zoneX   | Zone X (1-32): ON (open) or OFF. Retained. With `usePartitions`: paradox32CTL/hassio/y/zoneX |
+| paradox32CTL/hassio/Arm/y   | Gives values: disarmed, armed_home, armed_away, pending (exit delay), triggered. Retained |
+| paradox32CTL/hassio/ArmUser | Who armed or disarmed, as JSON (not retained): `{"text":"Disarmed by <user>","action":"disarmed","user":7,"label":"<user label>","partition":0,"time":"26/12/19 21:54"}`. For special arming and disarming (auto-arming, keyswitch, software) `text` says how instead, without `user` and `label` |
     y is the partition always 0 in single partition systems
+
+### Home Assistant discovery
+
+The bridge announces itself to Home Assistant through
+[MQTT discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery), so no YAML is needed. A device
+"Paradox alarm" appears with:
+
+- **Alarm** (alarm control panel) for partition 0, and partition 1 with `usePartitions`. Home Assistant asks for the
+  code on every arm and disarm and sends it as a normal command to the in topic. The panel checks the code.
+  Night arm uses the panel's sleep mode; Home Assistant then shows it as armed home, like the hassio/Arm topic.
+- **Zone N** (binary sensor) for each zone the panel uses. Names are generic: rename them in Home Assistant and set
+  "Show as" (door, motion ...). Fire, gas, heat, water, freeze, panic and hold-up zones get a matching class.
+- **Last arm/disarm** (sensor) from paradox32CTL/hassio/ArmUser, with the user, action and time as attributes.
+
+All of them are unavailable while the bridge is offline (LWT OFF).
+
+Which zones are in use comes from the panel's zone definitions (zone types only, no labels). The panel allows that
+read only after a login, so the bridge reads them after the first command with a valid code after each start, for
+example `panelstatus`, and keeps them in flash for the next start. Until then only the alarm panel and the sensor
+appear. Send `readzones` to read them again after changing zones on the panel.
+
+Set `UseHassDiscovery` to 0 in `main.h` to turn discovery off (`HassDiscoveryPrefix` if you changed Home Assistant's
+prefix).
+
+#### Broker access (ACL)
+
+If your broker restricts topics per user (recommended: the in topic carries alarm codes), the bridge's user needs:
+
+```
+user <bridge user>
+topic readwrite paradox32CTL/#
+topic write homeassistant/+/paradox32CTL/#
+topic read homeassistant/status
+```
+
+and Home Assistant's user needs to read `paradox32CTL/#` and write `paradox32CTL/in` (for the alarm panel). Give
+no other user access to `paradox32CTL/#`.
 
 
 ### Sending commands
@@ -51,6 +88,10 @@ The command payloads are in JSON. Template:
 The password is the user's 4/6 digit password.
 set USE6DigitCode true in main.h file
 
+The panel checks the code when the bridge logs in. A command with a different code than the one that opened the
+current session logs in again, so every command's code is checked. A wrong code is never retried (repeated wrong
+codes can lock the keypad).
+
 A command can be any of the following:
 - arm
 - disarm
@@ -62,6 +103,7 @@ A command can be any of the following:
 - setdate
 - PGM_ON
 - PGM_OFF
+- readzones (reads the zone definitions again, for Home Assistant discovery)
 	
 #### Subcommands depending on the main command
 	
@@ -71,6 +113,14 @@ A command can be any of the following:
 | bypass           | 0-31 zone number -1   |
 | panelstatus      | '0' panel data                 |
 | panelstatus      | '1' Partition state & zone status|
+
+### Development
+
+```sh
+pio run            # firmware
+pio run -e debug   # with panel debugging: raw frames on paradox32CTL/status/raw
+pio test -e native # unit tests of lib/ParadoxProtocol and lib/HassDiscovery, on the computer
+```
 
 ### Release Logs
 20210210
