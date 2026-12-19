@@ -46,7 +46,6 @@ PanelReply doLogin(const paradox::UserCode& code){
   trc(F("sending command 0x5f to panel"));
 
   writePanelFrame(data);
-  sleep(1);
   PanelReply startReply = readSerialQuick(0x00, PanelReplyTimeoutMs);
   if (startReply != ReplyOk)
   {
@@ -60,7 +59,6 @@ PanelReply doLogin(const paradox::UserCode& code){
   trc("sending command 0x00 to panel");
 
   writePanelFrame(data1);
-  sleep(1);
 
   PanelReply loginReply = readSerialQuick(0x10, PanelReplyTimeoutMs);
   if (loginReply == ReplyOk)
