@@ -6,6 +6,7 @@
 #include "Log.h"
 #include "Mqtt.h"
 #include "PanelEvents.h"
+#include "PanelInfo.h"
 #include "PanelLink.h"
 
 bool PanelConnected = false;
@@ -86,6 +87,7 @@ PanelReply doLogin(const paradox::UserCode& code){
   }
 
   trc(F("got callback from 0x5f command"));
+  rememberPanelInfo((const uint8_t*)inData);
   paradox::buildLogin(data1, (const uint8_t*)inData, code, USE6DigitCode);
   // Never trace this frame: bytes 14-16 carry the user code.
   trc("sending command 0x00 to panel");

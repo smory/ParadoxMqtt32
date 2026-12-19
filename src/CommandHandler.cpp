@@ -5,7 +5,9 @@
 #include "ArmState.h"
 #include "Log.h"
 #include "Mqtt.h"
+#include "Discovery.h"
 #include "PanelCommands.h"
+#include "PanelInfo.h"
 #include "PanelLink.h"
 #include "Zones.h"
 
@@ -174,8 +176,13 @@ static void runPanelCommand(const paradox::Command& data){
     sendMQTT(root_topicStatus, "{\"status\":\"Bad Command\" }", false);
   }
 
-  // After the command, so it isn't delayed: the zone definitions, once per boot or on readzones
+  // After the command, so it isn't delayed: the zone definitions, once per boot or on readzones,
+  // and the panel model and firmware for Home Assistant when they changed
   readZoneDefinitionsIfNeeded(data.command == paradox::kCmdReadZones);
+  if (takePanelInfoChanged())
+  {
+    publishDiscovery(false);
+  }
 }
 
 void handleInMessage(byte* payload, unsigned int length) {

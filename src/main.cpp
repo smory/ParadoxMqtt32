@@ -5,6 +5,7 @@
 //   PanelEvents    events from the panel, published on MQTT
 //   ArmState       arm state for Home Assistant and HomeKit
 //   Zones          which zones the panel uses (zone definitions, cached in /zones.json)
+//   PanelInfo      panel model and firmware (from the login handshake, cached in /panel.json)
 //   CommandHandler messages on the in topic
 //   Discovery      Home Assistant MQTT discovery
 //   Mqtt           broker connection and publishing
@@ -22,6 +23,7 @@
 #include "Mqtt.h"
 #include "Network.h"
 #include "PanelEvents.h"
+#include "PanelInfo.h"
 #include "PanelLink.h"
 #include "Zones.h"
 
@@ -66,6 +68,7 @@ void setup() {
   trc(F("Running MountFs"));
   mountfs();
   loadZoneDefinitions();
+  loadPanelInfo();
 
   client.setBufferSize(MqttBufferSize);
   client.setCallback(onMqttMessage);

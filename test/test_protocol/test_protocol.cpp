@@ -2,6 +2,7 @@
 // Only made-up frames here: no real panel IDs, labels or codes.
 #include <ParadoxCommand.h>
 #include <ParadoxFrame.h>
+#include <ParadoxPanel.h>
 #include <ParadoxStatus.h>
 #include <ParadoxText.h>
 #include <ParadoxZones.h>
@@ -242,6 +243,22 @@ static void test_voltages() {
   TEST_ASSERT_EQUAL(228, dcVoltageTenths(255));     // 22.8 V
 }
 
+static void test_panel_info() {
+  uint8_t f[kFrameLength];
+  const uint8_t head[] = {0x00, 0, 0, 0, 0x41, 0x04, 0x92, 0x04, 0x12, 0x34};
+  makeFrame(f, head, sizeof(head));
+  PanelInfo info;
+  parseStartReply(f, info);
+  TEST_ASSERT_EQUAL(65, info.productId);
+  TEST_ASSERT_EQUAL_STRING("MG5050", panelModelName(info.productId));
+  char text[24];
+  formatPanelFirmware(info, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("4.92 (build 4)", text);
+
+  TEST_ASSERT_EQUAL_STRING("SP6000", panelModelName(22));
+  TEST_ASSERT_NULL(panelModelName(99));
+}
+
 static void test_zone_definitions() {
   TEST_ASSERT_EQUAL(3, kZoneDefinitionReads);
   TEST_ASSERT_EQUAL_HEX16(0x0730, zoneDefinitionReadAddress(0));
@@ -284,6 +301,7 @@ int main() {
   RUN_TEST(test_command_json);
   RUN_TEST(test_status_blocks);
   RUN_TEST(test_voltages);
+  RUN_TEST(test_panel_info);
   RUN_TEST(test_zone_definitions);
   return UNITY_END();
 }
