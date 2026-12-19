@@ -40,7 +40,9 @@
 #define Hostname          "paradox32CTL" //not more than 15
 
 
-#define timezone 2 //for setdate command
+// Local time zone for the setdate command, as a POSIX TZ string, so daylight saving time is handled.
+// Central Europe: "CET-1CEST,M3.5.0,M10.5.0/3". UK: "GMT0BST,M3.5.0/1,M10.5.0". US Eastern: "EST5EDT,M3.2.0,M11.1.0".
+#define TZ_INFO "CET-1CEST,M3.5.0,M10.5.0/3"
 const char* ntpServer = "pool.ntp.org";
 
 

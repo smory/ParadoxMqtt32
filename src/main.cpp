@@ -1,8 +1,6 @@
 
 #include <main.h>
 
-const long  gmtOffset_sec =  3600 * timezone;
-
 HardwareSerial ParadoxSerial(2);
 HardwareSerial Debug(0);
 HardwareSerial GSMModule(1);
@@ -1793,7 +1791,7 @@ void setup() {
   sendCharMQTT(root_topicStatus, readymsg, false);
   lastReconnectAttempt = 0;
   serial_flush_buffer();
-  configTime(gmtOffset_sec, 0, ntpServer);
+  configTzTime(TZ_INFO, ntpServer);
 
   if (ArmStateRefresh>0)
    timer.setInterval(ArmStateRefresh*1000, sendArmStatus);
