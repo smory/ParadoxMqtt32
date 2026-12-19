@@ -10,21 +10,32 @@ void configTopic(char* out, size_t outSize, const char* prefix, const char* comp
   snprintf(out, outSize, "%s/%s/%s/%s/config", prefix, component, nodeId, objectId);
 }
 
-// Fields every entity has: unique ID, availability and the device.
-static void addCommon(JsonDocument& doc, const Device& device, const char* objectId, char* uniqueId,
-                      size_t uniqueIdSize) {
-  snprintf(uniqueId, uniqueIdSize, "%s_%s", device.nodeId, objectId);
-  doc["unique_id"] = (const char*)uniqueId;
-  doc["availability_topic"] = device.availabilityTopic;
-  doc["payload_available"] = "ON";
-  doc["payload_not_available"] = "OFF";
+static void addDevice(JsonDocument& doc, const Device& device) {
   JsonObject dev = doc.createNestedObject("device");
   JsonArray ids = dev.createNestedArray("identifiers");
-  ids.add(device.nodeId);
+  ids.add(device.id);
   dev["name"] = device.name;
-  dev["manufacturer"] = "Paradox";
+  dev["manufacturer"] = device.manufacturer;
   dev["model"] = device.model;
-  dev["sw_version"] = device.swVersion;
+  if (device.swVersion != NULL) {
+    dev["sw_version"] = device.swVersion;
+  }
+  if (device.viaDevice != NULL) {
+    dev["via_device"] = device.viaDevice;
+  }
+}
+
+// Fields every entity has: unique ID, availability (unless it is the availability itself) and the device.
+static void addCommon(JsonDocument& doc, const Bridge& bridge, const Device& device, const char* objectId,
+                      char* uniqueId, size_t uniqueIdSize, bool withAvailability) {
+  snprintf(uniqueId, uniqueIdSize, "%s_%s", bridge.nodeId, objectId);
+  doc["unique_id"] = (const char*)uniqueId;
+  if (withAvailability) {
+    doc["availability_topic"] = bridge.availabilityTopic;
+    doc["payload_available"] = "ON";
+    doc["payload_not_available"] = "OFF";
+  }
+  addDevice(doc, device);
 }
 
 static size_t finish(JsonDocument& doc, char* out, size_t outSize) {
@@ -37,9 +48,9 @@ static size_t finish(JsonDocument& doc, char* out, size_t outSize) {
   return serializeJson(doc, out, outSize);
 }
 
-size_t zoneConfig(char* out, size_t outSize, const Device& device, int zone, const char* stateTopic,
-                  const char* deviceClass) {
-  StaticJsonDocument<768> doc;
+size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int zone,
+                  const char* stateTopic, const char* deviceClass) {
+  StaticJsonDocument<1024> doc;
   char objectId[16];
   snprintf(objectId, sizeof(objectId), "zone%d", zone);
   char name[16];
@@ -53,13 +64,13 @@ size_t zoneConfig(char* out, size_t outSize, const Device& device, int zone, con
   if (deviceClass != NULL) {
     doc["device_class"] = deviceClass;
   }
-  addCommon(doc, device, objectId, uniqueId, sizeof(uniqueId));
+  addCommon(doc, bridge, device, objectId, uniqueId, sizeof(uniqueId), true);
   return finish(doc, out, outSize);
 }
 
-size_t alarmPanelConfig(char* out, size_t outSize, const Device& device, int partition, const char* stateTopic,
-                        const char* commandTopic) {
-  StaticJsonDocument<1024> doc;
+size_t alarmPanelConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int partition,
+                        const char* stateTopic, const char* commandTopic) {
+  StaticJsonDocument<1280> doc;
   char objectId[16];
   snprintf(objectId, sizeof(objectId), "partition%d", partition);
   char name[24];
@@ -89,19 +100,33 @@ size_t alarmPanelConfig(char* out, size_t outSize, const Device& device, int par
   features.add("arm_home");
   features.add("arm_away");
   features.add("arm_night");
-  addCommon(doc, device, objectId, uniqueId, sizeof(uniqueId));
+  addCommon(doc, bridge, device, objectId, uniqueId, sizeof(uniqueId), true);
   return finish(doc, out, outSize);
 }
 
-size_t armUserSensorConfig(char* out, size_t outSize, const Device& device, const char* stateTopic) {
-  StaticJsonDocument<768> doc;
+size_t armUserSensorConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device,
+                           const char* stateTopic) {
+  StaticJsonDocument<1024> doc;
   char uniqueId[64];
   doc["name"] = "Last arm/disarm";
   doc["state_topic"] = stateTopic;
   doc["value_template"] = "{{ value_json.text }}";
   doc["json_attributes_topic"] = stateTopic;
   doc["icon"] = "mdi:account-lock";
-  addCommon(doc, device, "last_arm_user", uniqueId, sizeof(uniqueId));
+  addCommon(doc, bridge, device, "last_arm_user", uniqueId, sizeof(uniqueId), true);
+  return finish(doc, out, outSize);
+}
+
+size_t connectionConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device) {
+  StaticJsonDocument<768> doc;
+  char uniqueId[64];
+  doc["name"] = "Connection";
+  doc["state_topic"] = bridge.availabilityTopic;
+  doc["payload_on"] = "ON";
+  doc["payload_off"] = "OFF";
+  doc["device_class"] = "connectivity";
+  doc["entity_category"] = "diagnostic";
+  addCommon(doc, bridge, device, "connection", uniqueId, sizeof(uniqueId), false);
   return finish(doc, out, outSize);
 }
 

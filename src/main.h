@@ -84,7 +84,7 @@ const bool UseHassDiscovery = 1;
 #define HassDiscoveryPrefix "homeassistant"
 
 // MQTT packet buffer (PubSubClient's default is 256 bytes, too small for discovery messages)
-#define MqttBufferSize 1024
+#define MqttBufferSize 1536
 
 // Settings that commands on the in topic can change at runtime (defined in main.cpp):
 // trace=1/0 (trace output on the USB serial port, default off), ota=1/0 (default on), and

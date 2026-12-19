@@ -4,12 +4,45 @@
 
 #include "Log.h"
 #include "Mqtt.h"
+#include "PanelInfo.h"
 #include "Zones.h"
 
 static char statusTopic[64];  // <prefix>/status: "online" when Home Assistant starts
+static char bridgeId[32];     // <Hostname>_bridge
 
-static hass::Device device(){
-  hass::Device d = {Hostname, "Paradox alarm", "Paradox panel (ParadoxMqtt32)", firmware, LWT};
+static hass::Bridge bridge(){
+  hass::Bridge b = {Hostname, LWT};
+  return b;
+}
+
+// The ESP32 running this firmware.
+static hass::Device bridgeDevice(){
+  snprintf(bridgeId, sizeof(bridgeId), "%s_bridge", Hostname);
+  hass::Device d = {bridgeId, "Paradox bridge", "ParadoxMqtt32", "ESP32", firmware, NULL};
+  return d;
+}
+
+// The alarm panel, connected through the bridge. Model and firmware once a login has shown them.
+static hass::Device panelDevice(char* model, size_t modelSize, char* swVersion, size_t swVersionSize){
+  const char* sw = NULL;
+  snprintf(model, modelSize, "Paradox panel");
+  if (panelInfoKnown())
+  {
+    const char* name = paradox::panelModelName(panelInfo().productId);
+    if (name != NULL)
+    {
+      snprintf(model, modelSize, "%s", name);
+    }
+    else
+    {
+      snprintf(model, modelSize, "Paradox panel (product %u)", panelInfo().productId);
+    }
+    paradox::formatPanelFirmware(panelInfo(), swVersion, swVersionSize);
+    sw = swVersion;
+  }
+  snprintf(bridgeId, sizeof(bridgeId), "%s_bridge", Hostname);
+  // Same identifier as before the bridge became a device of its own, so the existing device is kept.
+  hass::Device d = {Hostname, "Paradox alarm", "Paradox", model, sw, bridgeId};
   return d;
 }
 
@@ -28,15 +61,26 @@ void publishDiscovery(bool clearDisabledZones){
     return;
   }
   trc(F("Publishing Home Assistant discovery"));
-  hass::Device d = device();
+  hass::Bridge b = bridge();
   static char payload[MqttBufferSize];
   char stateTopic[64];
+
+  // The bridge device first, so the panel's "connected via" finds it
+  hass::Device bridgeDev = bridgeDevice();
+  if (hass::connectionConfig(payload, sizeof(payload), b, bridgeDev) > 0)
+  {
+    publishConfig("binary_sensor", "connection", payload);
+  }
+
+  char model[40];
+  char swVersion[24];
+  hass::Device d = panelDevice(model, sizeof(model), swVersion, sizeof(swVersion));
 
   int partitions = usePartitions ? 2 : 1;
   for (int partition = 0; partition < partitions; partition++)
   {
     snprintf(stateTopic, sizeof(stateTopic), "%s/%d", root_topicHassioArm, partition);
-    if (hass::alarmPanelConfig(payload, sizeof(payload), d, partition, stateTopic, root_topicIn) > 0)
+    if (hass::alarmPanelConfig(payload, sizeof(payload), b, d, partition, stateTopic, root_topicIn) > 0)
     {
       char objectId[16];
       snprintf(objectId, sizeof(objectId), "partition%d", partition);
@@ -45,7 +89,7 @@ void publishDiscovery(bool clearDisabledZones){
   }
 
   snprintf(stateTopic, sizeof(stateTopic), "%s", root_topicArmUser);
-  if (hass::armUserSensorConfig(payload, sizeof(payload), d, stateTopic) > 0)
+  if (hass::armUserSensorConfig(payload, sizeof(payload), b, d, stateTopic) > 0)
   {
     publishConfig("sensor", "last_arm_user", payload);
   }
@@ -79,7 +123,7 @@ void publishDiscovery(bool clearDisabledZones){
     {
       snprintf(stateTopic, sizeof(stateTopic), "%s/zone%d", root_topicHassio, zone);
     }
-    if (hass::zoneConfig(payload, sizeof(payload), d, zone, stateTopic, paradox::zoneDeviceClass(def.type)) > 0)
+    if (hass::zoneConfig(payload, sizeof(payload), b, d, zone, stateTopic, paradox::zoneDeviceClass(def.type)) > 0)
     {
       publishConfig("binary_sensor", objectId, payload);
     }

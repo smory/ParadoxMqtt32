@@ -1,6 +1,7 @@
-// Home Assistant MQTT discovery: announces the alarm panel (partition 0, and 1 with usePartitions), the
-// "Last arm/disarm" sensor and the zones the panel uses, so Home Assistant creates the entities.
-// Zone names are generic ("Zone 3"): no panel labels.
+// Home Assistant MQTT discovery, two devices:
+// - "Paradox alarm" (panel model and firmware): the alarm panel (partition 0, and 1 with usePartitions), the
+//   "Last arm/disarm" sensor and the zones the panel uses. Zone names are generic ("Zone 3"): no panel labels.
+// - "Paradox bridge" (this ESP32, firmware version from git) with a diagnostic "Connection" sensor.
 #ifndef DISCOVERY_H
 #define DISCOVERY_H
 

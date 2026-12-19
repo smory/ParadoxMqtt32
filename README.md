@@ -100,7 +100,14 @@ All topics start with the hostname (`paradox32CTL`).
 ## Home Assistant
 
 The bridge announces itself through [MQTT discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery),
-so no YAML is needed. A device **Paradox alarm** appears with:
+so no YAML is needed. Two devices appear:
+
+**Paradox bridge** (this ESP32): firmware = the bridge's git version, with a diagnostic **Connection** sensor (from
+the LWT).
+
+**Paradox alarm** (connected via the bridge): model and firmware of the panel, for example MG5050 and 4.92 (build 4).
+The bridge learns them at its first login (the first command with a valid code) and keeps them in flash; until then
+the model shows as "Paradox panel". The device has:
 
 - **Alarm** (alarm control panel) for partition 0, and partition 1 with `usePartitions`. Home Assistant asks for the
   code on every arm and disarm and sends it as a normal command to the in topic; the panel checks it. Night arm
@@ -111,7 +118,7 @@ so no YAML is needed. A device **Paradox alarm** appears with:
   retained, so it is empty after a Home Assistant restart until the next arm or disarm. Arming and disarming
   from Home Assistant show as done through software; Home Assistant's logbook shows which of its users did it.
 
-All of them are unavailable while the bridge is offline. The bridge publishes the discovery messages when it
+All of the panel's entities are unavailable while the bridge is offline. The bridge publishes the discovery messages when it
 connects, when Home Assistant restarts, and when the zones change.
 
 Which zones are in use comes from the panel's zone definitions (zone types only, no labels). The panel allows that

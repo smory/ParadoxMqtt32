@@ -8,32 +8,45 @@
 
 namespace hass {
 
-// The device the entities belong to.
-struct Device {
-  const char* nodeId;             // unique per bridge, also the prefix of unique IDs (the hostname)
-  const char* name;               // device name shown in Home Assistant
-  const char* model;
-  const char* swVersion;
+// The bridge that publishes the entities.
+struct Bridge {
+  const char* nodeId;             // unique per bridge: the node ID in config topics and the prefix of unique IDs
   const char* availabilityTopic;  // LWT topic: "ON" while the bridge is connected, "OFF" otherwise
+};
+
+// A device in Home Assistant's device registry.
+struct Device {
+  const char* id;            // identifier
+  const char* name;
+  const char* manufacturer;
+  const char* model;
+  const char* swVersion;     // shown as "Firmware"; NULL when unknown
+  const char* viaDevice;     // id of the device this one is connected through; NULL for none
 };
 
 // Config topic, for example homeassistant/binary_sensor/paradox32CTL/zone3/config.
 void configTopic(char* out, size_t outSize, const char* prefix, const char* component, const char* nodeId,
                  const char* objectId);
 
-// Binary sensor for a zone ("ON" = open). deviceClass may be NULL. Returns the payload length, 0 if it didn't fit.
-size_t zoneConfig(char* out, size_t outSize, const Device& device, int zone, const char* stateTopic,
-                  const char* deviceClass);
+// The payload builders return the payload length, 0 if it didn't fit.
+
+// Binary sensor for a zone ("ON" = open). deviceClass may be NULL.
+size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int zone,
+                  const char* stateTopic, const char* deviceClass);
 
 // Alarm control panel for a partition. Home Assistant asks for the code on every arm and disarm and sends
 // {"password":"<code>","Command":"<action>","Subcommand":"<partition>"} to commandTopic; the panel checks the
-// code. The firmware's "pending" (exit delay) shows as "arming". Returns the payload length, 0 if it didn't fit.
-size_t alarmPanelConfig(char* out, size_t outSize, const Device& device, int partition, const char* stateTopic,
-                        const char* commandTopic);
+// code. The firmware's "pending" (exit delay) shows as "arming".
+size_t alarmPanelConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int partition,
+                        const char* stateTopic, const char* commandTopic);
 
 // Sensor "Last arm/disarm": state from the "text" field of the JSON on stateTopic ("Disarmed by <user>"),
-// the other fields as attributes. Returns the payload length, 0 if it didn't fit.
-size_t armUserSensorConfig(char* out, size_t outSize, const Device& device, const char* stateTopic);
+// the other fields as attributes.
+size_t armUserSensorConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device,
+                           const char* stateTopic);
+
+// Diagnostic connectivity sensor "Connection" from the bridge's LWT (always available itself).
+size_t connectionConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device);
 
 }  // namespace hass
 
