@@ -1662,15 +1662,18 @@ void setup() {
 void loop() {
 
   if (ParadoxSerial.available()>=MessageLength)
-   readSerial();  
-   
-   if ( (inData[0] & 0xF0) != 0xE0 && (inData[0] & 0xF0) != 0x40 && (inData[0] & 0xF0) != 0x50 && (inData[0] & 0xF0) != 0x30 && (inData[0] & 0xF0) != 0x70)
+  {
+    readSerial();
+
+    // Resync only after reading a frame of unknown type. Checking a stale or cleared inData on
+    // every pass flushed the port (with a 1 s wait) over and over and dropped panel events.
+    if ( (inData[0] & 0xF0) != 0xE0 && (inData[0] & 0xF0) != 0x40 && (inData[0] & 0xF0) != 0x50 && (inData[0] & 0xF0) != 0x30 && (inData[0] & 0xF0) != 0x70)
     {
       trc(F("start serial_flush_buffer"));
       memset(inData,0,sizeof(inData));
-      serial_flush_buffer(); 
-      
+      serial_flush_buffer();
     }
+  }
     if (OTAUpdate==1)
     {
       ArduinoOTA.handle();
