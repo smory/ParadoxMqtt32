@@ -27,13 +27,16 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
     sendACFail(acfail);
   }
 
-  if ((Hassio || HomeKit) && (event == 2 || event == 6))
+  // The arm state is kept for partitions 0 and 1 only; ignore it for any other partition byte.
+  bool armStateEvent = (Hassio || HomeKit) && partition < 2;
+
+  if (armStateEvent && (event == 2 || event == 6))
   {
     updateArmStatus(event, sub_event, partition);
   }
 
   // Don't send the arm event now, send it on the next message, because it might be updated to sleep or stay.
-  if ((Hassio || HomeKit) && (event != 2 and sub_event != 12))
+  if (armStateEvent && (event != 2 and sub_event != 12))
   {
     if (homekitStatus[partition].sent != homekitStatus[partition].intArmStatus)
     {
@@ -42,7 +45,7 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
     }
   }
 
-  if ((Hassio || HomeKit) && (event == 29))
+  if (armStateEvent && (event == 29))
   {
     sendArmStatus();
     homekitStatus[partition].sent = homekitStatus[partition].intArmStatus;
