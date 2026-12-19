@@ -105,21 +105,33 @@ void trc(String msg){
 }
 
 #if PANEL_DEBUG
-// Publish the last 37-byte frame from the panel as hex to <Hostname>/status/raw
-void publishRawInData(const char* label){
-  char buf[160];
-  int n = snprintf(buf, sizeof(buf), "%s:", label);
-  for (int i = 0; i < MessageLength && n < (int)sizeof(buf) - 4; i++)
+// Publish bytes as hex to <Hostname>/status/raw. t= is milliseconds since boot, to see when frames arrive.
+void publishRawBytes(const char* label, const byte* bytes, int length){
+  char buf[200];
+  int n = snprintf(buf, sizeof(buf), "%s t=%lu:", label, millis());
+  for (int i = 0; i < length && n < (int)sizeof(buf) - 4; i++)
   {
-    n += snprintf(buf + n, sizeof(buf) - n, " %02X", (uint8_t)inData[i]);
+    n += snprintf(buf + n, sizeof(buf) - n, " %02X", bytes[i]);
   }
   char rawTopic[64];
   snprintf(rawTopic, sizeof(rawTopic), "%s/status/raw", Hostname);
   client.publish(rawTopic, buf, false);
 }
 #else
-inline void publishRawInData(const char* label) {}
+inline void publishRawBytes(const char* label, const byte* bytes, int length) {}
 #endif
+
+// Publish the last 37-byte frame from the panel (debug builds only)
+void publishRawInData(const char* label){
+  publishRawBytes(label, (const byte*)inData, MessageLength);
+}
+
+// Send a 37-byte frame to the panel. Debug builds publish its first 4 bytes as "sent", never more:
+// the login frame carries the user code in bytes 14-16.
+void writePanelFrame(const byte* frame){
+  ParadoxSerial.write(frame, MessageLength);
+  publishRawBytes("sent", frame, 4);
+}
 
 void traceInData(){
   if (TRACE && (inData[0] & 0xF0) != 0xE0)
@@ -263,6 +275,9 @@ void StartSSDP(){
 byte frameBuf[MessageLength];
 int frameLen = 0;
 int frameDroppedBytes = 0;
+#if PANEL_DEBUG
+byte frameDropped[MessageLength]; // the first dropped bytes of a resync, to see what the noise was
+#endif
 
 // Byte 36 is the low byte of the sum of bytes 0-35. A frame of all zeros also passes that check,
 // so it is rejected, and so is a frame type the panel doesn't send.
@@ -299,6 +314,9 @@ bool readFrame(){
   {
     if (frameLen == MessageLength)
     {
+#if PANEL_DEBUG
+      if (frameDroppedBytes < MessageLength) frameDropped[frameDroppedBytes] = frameBuf[0];
+#endif
       memmove(frameBuf, frameBuf + 1, MessageLength - 1);
       frameLen--;
       frameDroppedBytes++;
@@ -314,9 +332,10 @@ bool readFrame(){
       {
         trc("Panel serial resynced, dropped bytes: " + String(frameDroppedBytes));
 #if PANEL_DEBUG
-        char label[32];
-        snprintf(label, sizeof(label), "resync(%d dropped)", frameDroppedBytes);
-        publishRawInData(label);
+        char label[48];
+        snprintf(label, sizeof(label), "resync(%d dropped, first ones)", frameDroppedBytes);
+        publishRawBytes(label, frameDropped, min(frameDroppedBytes, MessageLength));
+        publishRawInData("resync-frame");
 #endif
         frameDroppedBytes = 0;
       }
@@ -367,9 +386,10 @@ bool readSerialQuick(byte expectedReply){
   trc("readSerialQuick timed out");
   memset(inData,0,sizeof(inData));
 #if PANEL_DEBUG
-  char label[40];
-  snprintf(label, sizeof(label), "quick-timeout(%d bytes pending)", ParadoxSerial.available() + frameLen);
-  publishRawInData(label);
+  char label[64];
+  snprintf(label, sizeof(label), "quick-timeout(waited for %02X, %d in window, %d unread)",
+           expectedReply, frameLen, ParadoxSerial.available());
+  publishRawBytes(label, frameBuf, frameLen);
 #endif
   return false;
 }
@@ -1036,7 +1056,7 @@ void panelSetDate(){
 
      data[36] = checksumCalculate(checksum);
       trc("sending setDate command to panel");
-      ParadoxSerial.write(data, MessageLength);
+      writePanelFrame(data);
   
 if (TRACE)
     {
@@ -1086,7 +1106,7 @@ void ControlPanel(inPayload data){
   armdata[36] = checksumCalculate(checksum);
   
   trc(F("sending Arm command to panel"));
-  ParadoxSerial.write(armdata, MessageLength);
+  writePanelFrame(armdata);
   
 }
 
@@ -1105,7 +1125,7 @@ void PanelDisconnect(){
     checksum += data[x];
   }
   data[36] = checksumCalculate(checksum);  
-  ParadoxSerial.write(data, MessageLength);
+  writePanelFrame(data);
   
 }
 
@@ -1127,7 +1147,7 @@ void PanelStatus0(){
 
   data[36] = checksumCalculate(checksum);
   trc(F("sending Panel Status 0 command to panel"));
-  ParadoxSerial.write(data, MessageLength);  
+  writePanelFrame(data);  
 
   if (!readSerialQuick(0x50))
   {
@@ -1269,7 +1289,7 @@ void PanelStatus1(){
   data[36] = checksumCalculate(checksum);
   trc(F("sending Panel Status 1 command to panel"));
   
-  ParadoxSerial.write(data, MessageLength);
+  writePanelFrame(data);
   
   if (!readSerialQuick(0x50))
   {
@@ -1341,7 +1361,7 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
         Debug.println();
       }
 
-    ParadoxSerial.write(data, MessageLength);
+    writePanelFrame(data);
     sleep(1);
     if (!readSerialQuick(0x00))
     {
@@ -1386,7 +1406,7 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
         Debug.println();
       }
 
-      ParadoxSerial.write(data1, MessageLength);  
+      writePanelFrame(data1);  
       sleep(1);
            
       if (readSerialQuick(0x10))

@@ -77,7 +77,7 @@ bool TRACE = 0;
 // - every 37-byte frame from the panel is published as hex to <Hostname>/status/raw
 //   (labels: "quick" = reply to a command, "loop" = unsolicited frame, "quick-timeout" = no reply)
 // - "baud=<rate>" on the in topic changes the panel serial speed until the next restart
-// Build with it on: PLATFORMIO_BUILD_FLAGS="-DPANEL_DEBUG=1" pio run
+// Build with it on: pio run -e debug   (env in platformio.ini)
 #ifndef PANEL_DEBUG
 #define PANEL_DEBUG 0
 #endif
