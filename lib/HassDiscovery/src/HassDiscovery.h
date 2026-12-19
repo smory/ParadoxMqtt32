@@ -30,9 +30,10 @@ void configTopic(char* out, size_t outSize, const char* prefix, const char* comp
 
 // The payload builders return the payload length, 0 if it didn't fit.
 
-// Binary sensor for a zone ("ON" = open). deviceClass may be NULL.
+// Binary sensor for a zone ("ON" = open). deviceClass may be NULL. attributesTopic (may be NULL) carries JSON
+// whose fields become the entity's attributes, for example {"label":"<zone label>"}.
 size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int zone,
-                  const char* stateTopic, const char* deviceClass);
+                  const char* stateTopic, const char* attributesTopic, const char* deviceClass);
 
 // Alarm control panel for a partition. Home Assistant asks for the code on every arm and disarm and sends
 // {"password":"<code>","Command":"<action>","Subcommand":"<partition>"} to commandTopic; the panel checks the

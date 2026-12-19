@@ -99,6 +99,17 @@ boolean reconnect() {
   return client.connected();
 }
 
+void hassZoneTopic(char* out, size_t outSize, int partition, int zone, const char* suffix){
+  if (usePartitions)
+  {
+    snprintf(out, outSize, "%s/%d/zone%d%s", root_topicHassio, partition, zone, suffix);
+  }
+  else
+  {
+    snprintf(out, outSize, "%s/zone%d%s", root_topicHassio, zone, suffix);
+  }
+}
+
 void sendMQTT(String topicNameSend, String dataStr, bool retain){
   handleMqttKeepAlive();
   boolean pubresult = client.publish(topicNameSend.c_str(), dataStr.c_str(), retain);

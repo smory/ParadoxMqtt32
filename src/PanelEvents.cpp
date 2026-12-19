@@ -19,6 +19,42 @@ static void sendACFail(bool acfailure)
   sendCharMQTT(topic, doc, false);
 }
 
+// Hash of the label last published per zone (0 = none yet since boot), so a label goes out once per boot
+// and again only when it changes.
+static uint32_t publishedLabelHash[paradox::kZoneCount + 1];
+
+static uint32_t labelHash(const String& label){
+  uint32_t hash = 2166136261u;  // FNV-1a
+  for (unsigned int i = 0; i < label.length(); i++)
+  {
+    hash ^= (uint8_t)label[i];
+    hash *= 16777619u;
+  }
+  return hash == 0 ? 1 : hash;
+}
+
+// Publish a zone's label as its Home Assistant attributes, retained: {"label":"<zone label>"}
+static void sendZoneLabel(byte zone, byte partition, String label){
+  label.trim();
+  if (zone < 1 || zone > paradox::kZoneCount || label.length() == 0)
+  {
+    return;
+  }
+  uint32_t hash = labelHash(label);
+  if (publishedLabelHash[zone] == hash)
+  {
+    return;
+  }
+  char topic[96];
+  hassZoneTopic(topic, sizeof(topic), partition, zone, "/attributes");
+  DynamicJsonDocument json(128);
+  json["label"] = label;
+  char output[96];
+  serializeJson(json, output);
+  sendCharMQTT(topic, output, true);
+  publishedLabelHash[zone] = hash;
+}
+
 // Who armed or disarmed: events 29 and 31-33 carry the user number (sub-event) and the user's label;
 // special arming and disarming (30, 34) carry how it happened (auto-arming, keyswitch, software ...).
 static void sendArmUser(byte event, byte sub_event, byte partition, const String& label, const char* dtOFEvent){
@@ -95,17 +131,10 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
 
   if ((Hassio) && (event == 1 || event == 0))
   {
-    if (usePartitions)
-    {
-      sprintf(ZoneTopic, "%s/%d/zone%d", root_topicHassio, partition, sub_event);
-    }
-    else
-    {
-      sprintf(ZoneTopic, "%s/zone%d", root_topicHassio, sub_event);
-    }
-
+    hassZoneTopic(ZoneTopic, sizeof(ZoneTopic), partition, sub_event, "");
     String zonestatus = event == 1 ? "ON" : "OFF";
     sendMQTT(ZoneTopic, zonestatus, true);
+    sendZoneLabel(sub_event, partition, dummy);
   }
 
   if ((HomeKit) && (event == 1 || event == 0))

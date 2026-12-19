@@ -38,6 +38,10 @@ boolean reconnect();
 void handleMqttKeepAlive();
 void subscribing(char* topicName);
 
+// Home Assistant zone topic: <Hostname>/hassio/zone<N><suffix>, or <Hostname>/hassio/<partition>/zone<N><suffix>
+// with usePartitions. suffix is "" for the state and "/attributes" for the zone label.
+void hassZoneTopic(char* out, size_t outSize, int partition, int zone, const char* suffix);
+
 void sendMQTT(String topicNameSend, String dataStr, bool retain);
 void sendCharMQTT(char* topic, char* data, bool retain);
 

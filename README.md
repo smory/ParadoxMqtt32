@@ -87,6 +87,7 @@ All topics start with the hostname (`paradox32CTL`).
 | Topic | Retained | Content |
 |---|---|---|
 | `paradox32CTL/hassio/zoneX` | yes | Zone X (1-32): `ON` (open) or `OFF`. With `usePartitions`: `paradox32CTL/hassio/<partition>/zoneX` |
+| `paradox32CTL/hassio/zoneX/attributes` | yes | The zone's label from the panel: `{"label":"<zone label>"}`. Published when the zone's first event after a start shows the label, and again when it changes |
 | `paradox32CTL/hassio/Arm/N` | yes | Partition N (0, or 1 with `usePartitions`): `disarmed`, `armed_home` (stay or sleep), `armed_away`, `pending` (exit delay), `triggered` |
 | `paradox32CTL/hassio/ArmUser` | no | Who armed or disarmed: `{"text":"Disarmed by <user label>","action":"disarmed","user":7,"label":"<user label>","partition":0,"time":"26/12/19 21:54"}`. For special arming and disarming (auto-arming, keyswitch, software) `text` says how instead, without `user` and `label` |
 
@@ -114,6 +115,9 @@ the model shows as "Paradox panel". The device has:
   uses the panel's sleep mode, which Home Assistant then shows as armed home. The exit delay shows as arming.
 - **Zone N** (binary sensor) for each zone the panel uses. Names are generic: rename them in Home Assistant and set
   "Show as" (door, motion ...). Fire, gas, heat, water, freeze, panic and hold-up zones get a matching class.
+  The zone's label from the panel shows as the attribute `label` once the zone has sent an event. Note that the
+  labels (usually room names) are then stored on the broker (retained) and in Home Assistant's database and
+  backups.
 - **Last arm/disarm** (sensor) from `hassio/ArmUser`, with the user, action and time as attributes. It isn't
   retained, so it is empty after a Home Assistant restart until the next arm or disarm. Arming and disarming
   from Home Assistant show as done through software; Home Assistant's logbook shows which of its users did it.

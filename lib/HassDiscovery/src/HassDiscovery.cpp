@@ -49,7 +49,7 @@ static size_t finish(JsonDocument& doc, char* out, size_t outSize) {
 }
 
 size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int zone,
-                  const char* stateTopic, const char* deviceClass) {
+                  const char* stateTopic, const char* attributesTopic, const char* deviceClass) {
   StaticJsonDocument<1024> doc;
   char objectId[16];
   snprintf(objectId, sizeof(objectId), "zone%d", zone);
@@ -61,6 +61,9 @@ size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device&
   doc["state_topic"] = stateTopic;
   doc["payload_on"] = "ON";
   doc["payload_off"] = "OFF";
+  if (attributesTopic != NULL) {
+    doc["json_attributes_topic"] = attributesTopic;
+  }
   if (deviceClass != NULL) {
     doc["device_class"] = deviceClass;
   }

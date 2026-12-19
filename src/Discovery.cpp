@@ -104,26 +104,23 @@ void publishDiscovery(bool clearDisabledZones){
     const paradox::ZoneDefinition& def = zoneDefinitions[zone - 1];
     char objectId[16];
     snprintf(objectId, sizeof(objectId), "zone%d", zone);
+    // Same topics as the zone events publish to (PanelEvents). With usePartitions they have the event's
+    // partition (0 or 1); the zone definition stores the partition 1-based (1 or 2).
+    int partition = def.partition > 0 ? def.partition - 1 : 0;
+    char attributesTopic[80];
+    hassZoneTopic(attributesTopic, sizeof(attributesTopic), partition, zone, "/attributes");
     if (def.type == paradox::kZoneDisabled)
     {
       if (clearDisabledZones)
       {
         publishConfig("binary_sensor", objectId, "");
+        client.publish(attributesTopic, "", true);  // drop a retained label too
       }
       continue;
     }
-    // Same topic as the zone events publish to (PanelEvents). With usePartitions that has the event's
-    // partition (0 or 1); the zone definition stores the partition 1-based (1 or 2).
-    if (usePartitions)
-    {
-      int partition = def.partition > 0 ? def.partition - 1 : 0;
-      snprintf(stateTopic, sizeof(stateTopic), "%s/%d/zone%d", root_topicHassio, partition, zone);
-    }
-    else
-    {
-      snprintf(stateTopic, sizeof(stateTopic), "%s/zone%d", root_topicHassio, zone);
-    }
-    if (hass::zoneConfig(payload, sizeof(payload), b, d, zone, stateTopic, paradox::zoneDeviceClass(def.type)) > 0)
+    hassZoneTopic(stateTopic, sizeof(stateTopic), partition, zone, "");
+    if (hass::zoneConfig(payload, sizeof(payload), b, d, zone, stateTopic, attributesTopic,
+                         paradox::zoneDeviceClass(def.type)) > 0)
     {
       publishConfig("binary_sensor", objectId, payload);
     }

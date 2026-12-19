@@ -19,7 +19,8 @@ static void test_config_topic() {
 
 static void test_zone_config() {
   char payload[1024];
-  TEST_ASSERT_TRUE(hass::zoneConfig(payload, sizeof(payload), kBridge, kPanel, 3, "bridge1/hassio/zone3", NULL) > 0);
+  TEST_ASSERT_TRUE(hass::zoneConfig(payload, sizeof(payload), kBridge, kPanel, 3, "bridge1/hassio/zone3",
+                                    "bridge1/hassio/zone3/attributes", NULL) > 0);
   StaticJsonDocument<1536> doc;
   TEST_ASSERT_FALSE(deserializeJson(doc, payload));
   TEST_ASSERT_EQUAL_STRING("Zone 3", doc["name"]);
@@ -27,6 +28,7 @@ static void test_zone_config() {
   TEST_ASSERT_EQUAL_STRING("bridge1/hassio/zone3", doc["state_topic"]);
   TEST_ASSERT_EQUAL_STRING("ON", doc["payload_on"]);
   TEST_ASSERT_EQUAL_STRING("OFF", doc["payload_off"]);
+  TEST_ASSERT_EQUAL_STRING("bridge1/hassio/zone3/attributes", doc["json_attributes_topic"]);
   TEST_ASSERT_FALSE(doc.containsKey("device_class"));
   TEST_ASSERT_EQUAL_STRING("bridge1/LWT", doc["availability_topic"]);
   TEST_ASSERT_EQUAL_STRING("ON", doc["payload_available"]);
@@ -38,15 +40,16 @@ static void test_zone_config() {
   TEST_ASSERT_EQUAL_STRING("4.92 (build 4)", doc["device"]["sw_version"]);
   TEST_ASSERT_EQUAL_STRING("bridge1_bridge", doc["device"]["via_device"]);
 
-  hass::zoneConfig(payload, sizeof(payload), kBridge, kPanel, 12, "bridge1/hassio/zone12", "smoke");
+  hass::zoneConfig(payload, sizeof(payload), kBridge, kPanel, 12, "bridge1/hassio/zone12", NULL, "smoke");
   TEST_ASSERT_FALSE(deserializeJson(doc, payload));
   TEST_ASSERT_EQUAL_STRING("smoke", doc["device_class"]);
+  TEST_ASSERT_FALSE(doc.containsKey("json_attributes_topic"));
 }
 
 static void test_unknown_panel_firmware() {
   const hass::Device panel = {"bridge1", "Paradox alarm", "Paradox", "Paradox panel", NULL, "bridge1_bridge"};
   char payload[1024];
-  hass::zoneConfig(payload, sizeof(payload), kBridge, panel, 1, "bridge1/hassio/zone1", NULL);
+  hass::zoneConfig(payload, sizeof(payload), kBridge, panel, 1, "bridge1/hassio/zone1", NULL, NULL);
   StaticJsonDocument<1536> doc;
   TEST_ASSERT_FALSE(deserializeJson(doc, payload));
   TEST_ASSERT_FALSE(doc["device"].containsKey("sw_version"));
@@ -112,7 +115,7 @@ static void test_connection_config() {
 
 static void test_too_small_buffer() {
   char payload[64];
-  TEST_ASSERT_EQUAL(0, hass::zoneConfig(payload, sizeof(payload), kBridge, kPanel, 3, "bridge1/hassio/zone3", NULL));
+  TEST_ASSERT_EQUAL(0, hass::zoneConfig(payload, sizeof(payload), kBridge, kPanel, 3, "bridge1/hassio/zone3", NULL, NULL));
   TEST_ASSERT_EQUAL_STRING("", payload);
 }
 
