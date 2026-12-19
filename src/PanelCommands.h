@@ -15,8 +15,10 @@ PanelReply doLogin(const paradox::UserCode& code);
 // code only at login, so a command with any other code must log in again.
 bool sessionOpenWithCode(const paradox::UserCode& code);
 
-// End the session and wait (up to PanelReplyTimeoutMs) for the panel's log-off event.
-void closePanelSession();
+// Forget the session, so the next command logs in again and the panel checks its code. Nothing is sent:
+// the panel refuses the close frame (reply 0x71, "requested command failed") and keeps the session, but it
+// checks the code of every login, also while a session is open.
+void forgetPanelSession();
 
 // The session ended (log-off event, or the serial speed changed).
 void panelSessionClosed();

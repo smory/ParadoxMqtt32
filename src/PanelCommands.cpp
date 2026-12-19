@@ -5,7 +5,6 @@
 #include "ArmState.h"
 #include "Log.h"
 #include "Mqtt.h"
-#include "PanelEvents.h"
 #include "PanelLink.h"
 
 bool PanelConnected = false;
@@ -32,27 +31,8 @@ void panelSessionClosed(){
   sessionCodeFingerprint = 0;
 }
 
-void closePanelSession(){
-  byte data[MessageLength];
-  paradox::buildCloseConnection(data);
-  trc(F("Closing the panel session"));
-  writePanelFrame(data);
-
-  // The panel doesn't answer, it logs the session off (event 48/3, which calls panelSessionClosed()).
-  // Wait for that, so a late log-off event can't end the next session.
-  unsigned long start = millis();
-  while (PanelConnected && millis() - start < PanelReplyTimeoutMs)
-  {
-    if (readFrame())
-    {
-      publishRawInData("close");
-      if ((inData[0] & 0xF0) == 0xE0)
-      {
-        answer_E0();
-      }
-    }
-    yield();
-  }
+void forgetPanelSession(){
+  trc(F("Forgetting the panel session"));
   panelSessionClosed();
 }
 

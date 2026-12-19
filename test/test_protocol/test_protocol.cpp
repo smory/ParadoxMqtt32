@@ -61,16 +61,6 @@ static void test_control_and_setdate_frames() {
   TEST_ASSERT_EQUAL_HEX8(0xB3, f[36]);
 }
 
-static void test_close_connection_frame() {
-  uint8_t f[kFrameLength];
-  buildCloseConnection(f);
-  TEST_ASSERT_EQUAL_HEX8(0x70, f[0]);
-  TEST_ASSERT_EQUAL_HEX8(0x00, f[2]);
-  TEST_ASSERT_EQUAL_HEX8(0x05, f[32]);
-  TEST_ASSERT_EQUAL_HEX8(0x05, f[33]);
-  TEST_ASSERT_EQUAL_HEX8(0x7A, f[36]);
-}
-
 static void test_code_fingerprint() {
   UserCode a = parseUserCode("1234", false);
   UserCode b = parseUserCode("1235", false);
@@ -275,7 +265,6 @@ int main() {
   RUN_TEST(test_start_frame);
   RUN_TEST(test_memory_read_frames);
   RUN_TEST(test_control_and_setdate_frames);
-  RUN_TEST(test_close_connection_frame);
   RUN_TEST(test_code_fingerprint);
   RUN_TEST(test_login_frame);
   RUN_TEST(test_frame_validation);

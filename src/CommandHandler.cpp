@@ -88,12 +88,12 @@ static void handleSetting(String progEvent){
 
 // A JSON command: log in if needed, then run it.
 static void runPanelCommand(const paradox::Command& data){
-  // The panel checks the code only at login. A command whose code didn't open the session (or a session
-  // the bridge didn't open) ends the session, and the login below lets the panel check the new code.
+  // The panel checks the code only at login. For a command whose code didn't open the session (or a
+  // session the bridge didn't open), log in again, so the panel checks the new code.
   if (PanelConnected && !sessionOpenWithCode(data.code))
   {
     trc(F("Code doesn't match the session, logging in again"));
-    closePanelSession();
+    forgetPanelSession();
   }
 
   if (!PanelConnected)

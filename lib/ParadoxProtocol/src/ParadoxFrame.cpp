@@ -92,10 +92,4 @@ void buildSetDate(uint8_t* frame, int year, int month, int day, int hour, int mi
   finishRequest(frame);
 }
 
-void buildCloseConnection(uint8_t* frame) {
-  beginRequest(frame, 0x70);
-  frame[32] = 0x05;  // message: panel will disconnect
-  finishRequest(frame);
-}
-
 }  // namespace paradox
