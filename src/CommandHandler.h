@@ -4,7 +4,8 @@
 
 #include "main.h"
 
-// MQTT callback. Never traces the payload: commands carry the user code.
+// MQTT callback for all subscribed topics. Handles the in topic; never traces its payload (commands carry
+// the user code).
 void callback(char* topic, byte* payload, unsigned int length);
 
 #endif

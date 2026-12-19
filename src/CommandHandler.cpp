@@ -171,6 +171,10 @@ static void runPanelCommand(const paradox::Command& data){
 }
 
 void callback(char* topic, byte* payload, unsigned int length) {
+  if (strcmp(topic, root_topicIn) != 0)
+  {
+    return;
+  }
   if (RunningCommand)
   {
     trc("Command already Running exiting");
