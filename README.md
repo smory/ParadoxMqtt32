@@ -36,6 +36,9 @@ python3 ~/.platformio/packages/framework-arduinoespressif32/tools/espota.py \
   -i <board IP> -I <this computer's IP> -p 3232 -f .pio/build/esp32doit-devkit-v1/firmware.bin
 ```
 
+The firmware version is the short git commit hash of the build (with `-dirty` for uncommitted changes). The bridge
+reports it at start on the status topic (`{"firmware":"SYSTEM <version>"}`) and in Home Assistant.
+
 `platformio.ini` pins `espressif32@3.5.0` (Arduino core 1.0.6) on purpose: newer cores break a dependency.
 
 ## Setup

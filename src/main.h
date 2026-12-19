@@ -9,7 +9,11 @@
 #include <ParadoxStatus.h>
 #include <ParadoxText.h>
 
-#define firmware "PARADOX32_2021.02.10.16"
+// Bridge firmware version: the short git commit hash, set by scripts/git_version.py at build time
+#ifndef FIRMWARE_VERSION
+#define FIRMWARE_VERSION "unknown"
+#endif
+#define firmware FIRMWARE_VERSION
 
 // Defaults for the MQTT broker. The values saved from the setup portal (/config.json) replace them.
 #define mqtt_server       "192.168.2.230"
