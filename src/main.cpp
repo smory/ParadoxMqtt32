@@ -1009,7 +1009,9 @@ void panelSetDate(){
     
      byte actualHour = timeinfo.tm_hour  & 0xFF;
      byte actualMinute = timeinfo.tm_min  & 0xFF;
-     byte actualyear = (timeinfo.tm_year - 100) & 0xFF ;
+     int fullYear = timeinfo.tm_year + 1900;
+     byte actualCentury = fullYear / 100;
+     byte actualyear = fullYear % 100;
      byte actualMonth = (timeinfo.tm_mon+1)  & 0xFF;
      byte actualday = timeinfo.tm_mday  & 0xFF;
 
@@ -1020,7 +1022,7 @@ void panelSetDate(){
      memset(data, 0, sizeof(data));
 
      data[0] = 0x30;
-     data[4] = 21 & 0xFF;         //Century
+     data[4] = actualCentury;     //Century (20 for 2026, as in the panel's event frames)
      data[5] = actualyear;   //Year
      data[6] = actualMonth;  //Month
      data[7] = actualday;    //Day
