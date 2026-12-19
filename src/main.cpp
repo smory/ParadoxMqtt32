@@ -810,9 +810,8 @@ void callback(char* topic, byte* payload, unsigned int length) {
   payload[length] = '\0';
   inPayload data;
   
-  trc("JSON Returned! ====");
+  // Never trace the payload: commands carry the user code.
   String progEvent = String((char *)payload);
-  trc(progEvent);
 
   if (progEvent.indexOf("=")>0)
   {
@@ -1451,12 +1450,7 @@ PanelReply doLogin(inPayload _inpayload){
       data1[36] = checksumCalculate(checksum);
       
       trc("sending command 0x00 to panel");
-      if (TRACE)
-      {
-        Debug.println("DOLOGIN: DATA1");
-        for (int i = 0; i < sizeof(data1); i++) Debug.println(data1[i], HEX);
-        Debug.println();
-      }
+      // Never trace this frame: bytes 14-16 carry the user code.
 
       writePanelFrame(data1);  
       sleep(1);
@@ -1560,17 +1554,6 @@ struct inPayload Decodejson(char *Payload){
     byte PanelPassword2 = number2 & 0xFF; 
     byte SubCommand = number3 & 0xFF;
 
-if (TRACE)
-{
-    Debug.println("*******************");
-    Debug.println(charpass1);
-    Debug.println(charpass2);
-    Debug.println(number1);
-    Debug.println(number2);
-    
-    Debug.println(PanelPassword1,HEX);
-    Debug.println(PanelPassword2,HEX);
-}
 
     byte CommandB = getPanelCommand(command) ;
   
