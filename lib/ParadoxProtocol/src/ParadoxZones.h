@@ -32,7 +32,7 @@ const uint8_t kZonePanic24h = 22;
 
 struct ZoneDefinition {
   uint8_t type;       // kZone... value; 0 = disabled
-  uint8_t partition;  // as the panel stores it
+  uint8_t partition;  // 1-based as the panel stores it (1 = partition 0 in events and topics)
   uint8_t options;    // bit flags (auto shutdown, bypassable, RF supervision, alarm type ...)
 };
 

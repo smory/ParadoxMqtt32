@@ -68,11 +68,12 @@ void publishDiscovery(bool clearDisabledZones){
       }
       continue;
     }
-    // Same topic as the zone events publish to (PanelEvents). With usePartitions the event's partition byte
-    // goes into the topic; the definition's partition byte is used here.
+    // Same topic as the zone events publish to (PanelEvents). With usePartitions that has the event's
+    // partition (0 or 1); the zone definition stores the partition 1-based (1 or 2).
     if (usePartitions)
     {
-      snprintf(stateTopic, sizeof(stateTopic), "%s/%d/zone%d", root_topicHassio, def.partition, zone);
+      int partition = def.partition > 0 ? def.partition - 1 : 0;
+      snprintf(stateTopic, sizeof(stateTopic), "%s/%d/zone%d", root_topicHassio, partition, zone);
     }
     else
     {
