@@ -66,6 +66,9 @@ const int ArmStateRefresh = 0;  // will send arm state every 30 seconds dont use
 #define def_topicHassioArm "hassio/Arm"
 #define def_topicHassio "hassio"
 #define def_topicArmHomekit "HomeKit"
+// Who armed or disarmed, as JSON (not retained, so the user's name isn't stored on the broker):
+// {"text":"Disarmed by <user>","action":"disarmed","user":7,"label":"<user>","partition":0,"time":"..."}
+#define def_topicArmUser "hassio/ArmUser"
 
 // Home Assistant MQTT discovery (needs Hassio): the bridge announces the alarm panel and the zones in use, so
 // Home Assistant creates the entities by itself. The broker user needs write access to

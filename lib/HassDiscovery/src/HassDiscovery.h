@@ -31,6 +31,10 @@ size_t zoneConfig(char* out, size_t outSize, const Device& device, int zone, con
 size_t alarmPanelConfig(char* out, size_t outSize, const Device& device, int partition, const char* stateTopic,
                         const char* commandTopic);
 
+// Sensor "Last arm/disarm": state from the "text" field of the JSON on stateTopic ("Disarmed by <user>"),
+// the other fields as attributes. Returns the payload length, 0 if it didn't fit.
+size_t armUserSensorConfig(char* out, size_t outSize, const Device& device, const char* stateTopic);
+
 }  // namespace hass
 
 #endif

@@ -93,4 +93,16 @@ size_t alarmPanelConfig(char* out, size_t outSize, const Device& device, int par
   return finish(doc, out, outSize);
 }
 
+size_t armUserSensorConfig(char* out, size_t outSize, const Device& device, const char* stateTopic) {
+  StaticJsonDocument<768> doc;
+  char uniqueId[64];
+  doc["name"] = "Last arm/disarm";
+  doc["state_topic"] = stateTopic;
+  doc["value_template"] = "{{ value_json.text }}";
+  doc["json_attributes_topic"] = stateTopic;
+  doc["icon"] = "mdi:account-lock";
+  addCommon(doc, device, "last_arm_user", uniqueId, sizeof(uniqueId));
+  return finish(doc, out, outSize);
+}
+
 }  // namespace hass

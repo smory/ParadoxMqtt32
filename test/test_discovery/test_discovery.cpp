@@ -64,6 +64,19 @@ static void test_alarm_panel_config() {
   TEST_ASSERT_NOT_NULL(strstr(doc["command_template"].as<const char*>(), "\"Subcommand\":\"1\""));
 }
 
+static void test_arm_user_sensor_config() {
+  char payload[1024];
+  TEST_ASSERT_TRUE(hass::armUserSensorConfig(payload, sizeof(payload), kDevice, "bridge1/hassio/ArmUser") > 0);
+  StaticJsonDocument<1024> doc;
+  TEST_ASSERT_FALSE(deserializeJson(doc, payload));
+  TEST_ASSERT_EQUAL_STRING("Last arm/disarm", doc["name"]);
+  TEST_ASSERT_EQUAL_STRING("bridge1_last_arm_user", doc["unique_id"]);
+  TEST_ASSERT_EQUAL_STRING("bridge1/hassio/ArmUser", doc["state_topic"]);
+  TEST_ASSERT_EQUAL_STRING("bridge1/hassio/ArmUser", doc["json_attributes_topic"]);
+  TEST_ASSERT_EQUAL_STRING("{{ value_json.text }}", doc["value_template"]);
+  TEST_ASSERT_EQUAL_STRING("bridge1/LWT", doc["availability_topic"]);
+}
+
 static void test_too_small_buffer() {
   char payload[64];
   TEST_ASSERT_EQUAL(0, hass::zoneConfig(payload, sizeof(payload), kDevice, 3, "bridge1/hassio/zone3", NULL));
@@ -75,6 +88,7 @@ int main() {
   RUN_TEST(test_config_topic);
   RUN_TEST(test_zone_config);
   RUN_TEST(test_alarm_panel_config);
+  RUN_TEST(test_arm_user_sensor_config);
   RUN_TEST(test_too_small_buffer);
   return UNITY_END();
 }

@@ -44,6 +44,12 @@ void publishDiscovery(bool clearDisabledZones){
     }
   }
 
+  snprintf(stateTopic, sizeof(stateTopic), "%s", root_topicArmUser);
+  if (hass::armUserSensorConfig(payload, sizeof(payload), d, stateTopic) > 0)
+  {
+    publishConfig("sensor", "last_arm_user", payload);
+  }
+
   if (!zoneDefinitionsKnown())
   {
     trc(F("Zone definitions not known yet: no zones announced"));

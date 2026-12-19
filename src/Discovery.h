@@ -1,5 +1,6 @@
-// Home Assistant MQTT discovery: announces the alarm panel (partition 0, and 1 with usePartitions) and the zones
-// the panel uses, so Home Assistant creates the entities. Names are generic ("Zone 3"): no panel labels.
+// Home Assistant MQTT discovery: announces the alarm panel (partition 0, and 1 with usePartitions), the
+// "Last arm/disarm" sensor and the zones the panel uses, so Home Assistant creates the entities.
+// Zone names are generic ("Zone 3"): no panel labels.
 #ifndef DISCOVERY_H
 #define DISCOVERY_H
 

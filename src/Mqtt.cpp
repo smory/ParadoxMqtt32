@@ -13,6 +13,7 @@ char root_topicIn[50];
 char root_topicHassioArm[50];
 char root_topicHassio[50];
 char root_topicArmHomekit[50];
+char root_topicArmUser[50];
 char LWT[50];
 
 char Mqtt_ServerAddress[50];
@@ -39,6 +40,7 @@ void SetupMqttTopics()
   sprintf(root_topicHassio, "%s/%s", Hostname, def_topicHassio);
   sprintf(root_topicOut, "%s/%s", Hostname, def_topicOut);
   sprintf(root_topicHassioArm, "%s/%s", Hostname, def_topicHassioArm);
+  sprintf(root_topicArmUser, "%s/%s", Hostname, def_topicArmUser);
   sprintf(LWT, "%s/LWT", Hostname);
 }
 
