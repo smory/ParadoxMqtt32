@@ -171,7 +171,7 @@ void answer_E0(){
   }
   else if (inData[7] == 48 && inData[8] == 2)
   {
-    PanelConnected = true;
+    panelLogOnEventReceived();
     trc(F("Recieved PanelConnected = true"));
   }
 }

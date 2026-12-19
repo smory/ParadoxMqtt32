@@ -5,6 +5,7 @@
 #include "ArmState.h"
 #include "Log.h"
 #include "Mqtt.h"
+#include "PanelEvents.h"
 #include "PanelLink.h"
 
 bool PanelConnected = false;
@@ -25,6 +26,36 @@ bool sessionOpenWithCode(const paradox::UserCode& code){
          paradox::codeFingerprint(code, sessionCodeSalt) == sessionCodeFingerprint;
 }
 
+static bool logOnEventReceived = false;
+
+void panelLogOnEventReceived(){
+  PanelConnected = true;
+  logOnEventReceived = true;
+}
+
+// After a successful login: wait for the panel's log-on event, handling events meanwhile.
+static void waitForLogOnEvent(){
+  unsigned long start = millis();
+  while (!logOnEventReceived && millis() - start < PanelLogOnEventTimeoutMs)
+  {
+    if (readFrame())
+    {
+      publishRawInData("logon-wait");
+      if ((inData[0] & 0xF0) == 0xE0)
+      {
+        answer_E0();
+      }
+    }
+    yield();
+  }
+#if PANEL_DEBUG
+  char label[48];
+  snprintf(label, sizeof(label), logOnEventReceived ? "logon-event(%lu ms)" : "logon-event-timeout(%lu ms)",
+           millis() - start);
+  publishRawBytes(label, NULL, 0);
+#endif
+}
+
 void panelSessionClosed(){
   PanelConnected = false;
   sessionCodeKnown = false;
@@ -42,6 +73,7 @@ PanelReply doLogin(const paradox::UserCode& code){
 
   trc(F("Running doLogin Function"));
   sessionCodeKnown = false;
+  logOnEventReceived = false;
   paradox::buildStartCommunication(data);
   trc(F("sending command 0x5f to panel"));
 
@@ -66,6 +98,7 @@ PanelReply doLogin(const paradox::UserCode& code){
     PanelConnected = true;
     rememberSessionCode(code);
     trc(F("Panel login success"));
+    waitForLogOnEvent();
   }
   else
   {

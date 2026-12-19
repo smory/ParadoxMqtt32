@@ -36,6 +36,9 @@ const char* const ntpServer = "pool.ntp.org";
 #define PanelQuietMaxWaitMs 500          // ...but send anyway after waiting this long
 #define PanelReplyTimeoutMs 1000         // reply to login or status (normally about 80 ms); one retry after that
 #define PanelControlReplyTimeoutMs 2000  // reply to arm, disarm, bypass, PGM or setdate; never retried
+// After a login the panel sends a "Software log on" event (about 115 ms after the login reply), but not when
+// its session was still open. Wait for it at most this long, so the next command doesn't collide with it.
+#define PanelLogOnEventTimeoutMs 500
 
 // Result of waiting for a reply from the panel
 enum PanelReply { ReplyOk, ReplyError, ReplyTimeout };
