@@ -18,9 +18,14 @@ If a file is missing, ask the user for the details you need instead of guessing.
 ESP32 firmware (Arduino, PlatformIO) that talks to a Paradox alarm panel over its 9600 baud serial bus (37‑byte frames) and bridges
 it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt32`.
 
-- `src/main.cpp`: Wi‑Fi and the WiFiManager setup portal, MQTT, OTA, web server, the panel serial protocol and commands.
+- `src/main.cpp`: `setup()` and `loop()`.
 - `src/main.h`: compile‑time config (`Hostname`, `TZ_INFO`, timing constants, `PanelRxBufferSize`, `PANEL_DEBUG`).
+- `src/PanelLink`: serial frames to and from the panel. `src/PanelCommands`: login, status, control and set date.
+  `src/PanelEvents`: panel events published on MQTT. `src/ArmState`: arm state for Home Assistant and HomeKit.
+- `src/CommandHandler`: messages on the in topic. `src/Mqtt`: broker connection and publishing.
+  `src/Network`: Wi‑Fi and the WiFiManager setup portal, saved settings, HTTP/SSDP/mDNS, OTA. `src/Log`: trace output.
 - `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
+- `lib/ParadoxProtocol`: frame layouts, status parsing, labels and command parsing, with no Arduino dependencies.
 - `lib/Simple-Timer-Library-master`: vendored library.
 - `platformio.ini`: `espressif32@3.5.0` is pinned on purpose (newer cores break AsyncTCP‑esphome). Don't bump it.
 
@@ -33,7 +38,13 @@ pio run -e debug   # PANEL_DEBUG=1     -> .pio/build/debug/firmware.bin (raw fra
 
 Flash over USB with `pio run -t upload --upload-port <port>`, or over Wi‑Fi with `espota.py` (pass `-I <this computer's IP>`, otherwise
 it reports "No response from device"). After an OTA update the board may take a few minutes to come back if its first Wi‑Fi join
-fails. There are no unit tests: check changes by building both envs and testing on the device.
+fails.
+
+```sh
+pio test -e native # unit tests for lib/ParadoxProtocol, on this computer
+```
+
+Check changes by running the tests, building both envs and testing on the device. Tests use made‑up frames only (see Security).
 
 ## Security and privacy
 
@@ -61,7 +72,7 @@ fails. There are no unit tests: check changes by building both envs and testing 
   handles `Ex` event frames while it waits. `readFrame()` validates frames (checksum, resync).
 - Debug‑only code goes behind `#if PANEL_DEBUG`. The default build must behave the same apart from the extra output.
 - Keep timing values as named constants in `main.h`.
-- Each commit must build on its own (`pio run` and `pio run -e debug`). One logical change per commit, message in the imperative.
+- Each commit must build on its own (`pio run` and `pio run -e debug`) and pass `pio test -e native`. One logical change per commit, message in the imperative.
 
 ## Git
 

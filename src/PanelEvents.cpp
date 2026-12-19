@@ -1,0 +1,144 @@
+#include "PanelEvents.h"
+
+#include <ParadoxEvents.h>
+
+#include "ArmState.h"
+#include "Log.h"
+#include "Mqtt.h"
+#include "PanelCommands.h"
+#include "PanelLink.h"
+
+static void sendACFail(bool acfailure)
+{
+  DynamicJsonDocument json(64);
+  char doc[64];
+  json["ACfailure"] = acfailure;
+  char topic[128];
+  sprintf(topic, "%s/%s", root_topicStatus, "ACFailure");
+  serializeJson(json, doc);
+  sendCharMQTT(topic, doc, false);
+}
+
+static void processMessage(byte event, byte sub_event, byte partition, String dummy, char* dtOFEvent){
+  char ZoneTopic[128];
+  if ((event == 44 || event == 45) && sub_event == 1)
+  {
+    bool acfail = event == 44 ? true : false;
+    sendACFail(acfail);
+  }
+
+  if ((Hassio || HomeKit) && (event == 2 || event == 6))
+  {
+    updateArmStatus(event, sub_event, partition);
+  }
+
+  // Don't send the arm event now, send it on the next message, because it might be updated to sleep or stay.
+  if ((Hassio || HomeKit) && (event != 2 and sub_event != 12))
+  {
+    if (homekitStatus[partition].sent != homekitStatus[partition].intArmStatus)
+    {
+      sendArmStatus();
+      homekitStatus[partition].sent = homekitStatus[partition].intArmStatus;
+    }
+  }
+
+  if ((Hassio || HomeKit) && (event == 29))
+  {
+    sendArmStatus();
+    homekitStatus[partition].sent = homekitStatus[partition].intArmStatus;
+  }
+
+  if ((Hassio) && (event == 1 || event == 0))
+  {
+    if (usePartitions)
+    {
+      sprintf(ZoneTopic, "%s/%d/zone%d", root_topicHassio, partition, sub_event);
+    }
+    else
+    {
+      sprintf(ZoneTopic, "%s/zone%d", root_topicHassio, sub_event);
+    }
+
+    String zonestatus = event == 1 ? "ON" : "OFF";
+    sendMQTT(ZoneTopic, zonestatus, true);
+  }
+
+  if ((HomeKit) && (event == 1 || event == 0))
+  {
+    char output[192];
+    DynamicJsonDocument homekitmsg(192);
+    homekitmsg["zone"] = sub_event;
+    dummy.trim();
+    homekitmsg["zoneName"] = String(dummy);
+    homekitmsg["partition"] = partition;
+    homekitmsg["state"] = event == 1 ? true : false;
+    serializeJson(homekitmsg, output);
+    sprintf(ZoneTopic, "%s/zone%d", root_topicArmHomekit, sub_event);
+    sendCharMQTT(ZoneTopic, output, false);
+  }
+
+  if (SendAllE0events)
+  {
+    char outputMQ[320];
+    DynamicJsonDocument root(384);
+    root["DTofEvent"] = dtOFEvent;
+    root["event"] = event;
+    root["sub_event"] = sub_event;
+    root["partition"] = partition;
+    if (SendEventDescriptions)
+    {
+      root["sub_eventD"] = getSubEvent(event, sub_event);
+      root["eventD"] = getEvent(event);
+    }
+    root["data"] = dummy;
+    serializeJson(root, outputMQ);
+    sendCharMQTT(root_topicOut, outputMQ, false);
+  }
+}
+
+// Convert a fixed-length panel label to a trimmed UTF-8 String (see ParadoxText.h).
+static String paradoxLabelToUtf8(const char* label, int length){
+  char text[paradox::kLabelUtf8Size];
+  paradox::labelToUtf8((const uint8_t*)label, length, text, sizeof(text));
+  return String(text);
+}
+
+void answer_E0(){
+  String zlabel = "";
+
+  if (inData[14] != 1)
+  {
+    zlabel = paradoxLabelToUtf8(&inData[15], 16);
+  }
+  char dateOfEvent[16];
+  sprintf(dateOfEvent, "%02d/%02d/%02d %02d:%02d", inData[2], inData[3], inData[4], inData[5], inData[6]);
+
+  processMessage(inData[7], inData[8], inData[9], zlabel, dateOfEvent);
+  if (inData[7] == 48 && inData[8] == 3)
+  {
+    PanelConnected = false;
+    trc(F("Recieved PanelConnected = false"));
+  }
+  else if (inData[7] == 48 && inData[8] == 2)
+  {
+    PanelConnected = true;
+    trc(F("Recieved PanelConnected = true"));
+  }
+}
+
+void readSerial(){
+  if (!readFrame())
+  {
+    return;
+  }
+  trc("Reading main loop");
+  publishRawInData("loop");
+
+  if ((inData[0] & 0xF0) == 0xE0)
+  {
+    trc(F("start  answer_E0"));
+    answer_E0();
+  }
+
+  traceInData();
+}

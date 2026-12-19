@@ -1,53 +1,28 @@
+// Compile-time settings, shared by all source files.
 #ifndef main_h
 #define main_h
 
 #include <Arduino.h>
-#include <stdio.h>
-#include <ArduinoOTA.h>
 #include <ArduinoJson.h>
-#include <FS.h>   
-#include <SPIFFS.h>
-#include <esp_wifi.h>
-#include <WiFi.h>
-#include <WiFiClient.h>
-#include <WebServer.h>
-#include <WiFiUdp.h>
-#include <ESPmDNS.h>
-#include <DNSServer.h>
-#include "PubSubClient.h"
-#include "WiFiManager.h" 
-#include <HardwareSerial.h>
-#include <AsyncTCP.h>
-#include <ESP32SSDP.h>
-#include <ParadoxEvents.h>
 #include <ParadoxCommand.h>
 #include <ParadoxFrame.h>
 #include <ParadoxStatus.h>
 #include <ParadoxText.h>
-#include <time.h>
-#include <SimpleTimer.h>
-
-
-
-
-
 
 #define firmware "PARADOX32_2021.02.10.16"
 
-
+// Defaults for the MQTT broker. The values saved from the setup portal (/config.json) replace them.
 #define mqtt_server       "192.168.2.230"
 #define mqtt_port         "1883"
 #define mqtt_user         ""
-#define mqtt_password     "" 
+#define mqtt_password     ""
 
 #define Hostname          "paradox32CTL" //not more than 15
-
 
 // Local time zone for the setdate command, as a POSIX TZ string, so daylight saving time is handled.
 // Central Europe: "CET-1CEST,M3.5.0,M10.5.0/3". UK: "GMT0BST,M3.5.0/1,M10.5.0". US Eastern: "EST5EDT,M3.2.0,M11.1.0".
 #define TZ_INFO "CET-1CEST,M3.5.0,M10.5.0/3"
-const char* ntpServer = "pool.ntp.org";
-
+const char* const ntpServer = "pool.ntp.org";
 
 #define MessageLength paradox::kFrameLength
 
@@ -67,19 +42,14 @@ enum PanelReply { ReplyOk, ReplyError, ReplyTimeout };
 
 #define LED LED_BUILTIN
 
+const bool USE6DigitCode = false;
 
-bool USE6DigitCode = false;
-//If esp is dev kit then set to 1 else 0
-bool ESPDEVKit = 1;
+const bool Hassio = 1;          // 1 enables 0 disables Hassio-Openhab support
+const bool HomeKit = 1;         // enables homekit topic
+const bool SendAllE0events = 1; // If you need all events set to 1 else 0
+const bool usePartitions = 0;   // If you use partitions enable this to get partition number in Hassio topic
 
-bool Hassio= 1; // 1 enables 0 disables Hassio-Openhab support
-bool HomeKit= 1 ;// enables homekit topic
-bool SendAllE0events =1 ;//If you need all events set to 1 else 0 
-bool usePartitions= 0; //If you use partitions enable this to get partition number in Hassio topic 
-
-int ArmStateRefresh = 0 ; //will send arm state every 30 seconds dont use smaller then 30, 0 to disable;
-
-bool TRACE = 0;
+const int ArmStateRefresh = 0;  // will send arm state every 30 seconds dont use smaller then 30, 0 to disable;
 
 // Panel serial debugging, off by default. When 1:
 // - every 37-byte frame from the panel is published as hex to <Hostname>/status/raw
@@ -89,23 +59,21 @@ bool TRACE = 0;
 #ifndef PANEL_DEBUG
 #define PANEL_DEBUG 0
 #endif
-bool OTAUpdate = 1;
 
-
-#define def_topicOut "out" 
+#define def_topicOut "out"
 #define def_topicStatus "status"
 #define def_topicIn "in"
 #define def_topicHassioArm "hassio/Arm"
 #define def_topicHassio "hassio"
 #define def_topicArmHomekit "HomeKit"
 
-#define USE_LITTLEFS    true
-#define _WIFIMGR_LOGLEVEL_    0
-
-//If you need event decriptions set to 1 else 0 Can cause slow downs on heavy systems.
-//Can also be enabled by sending sendeventdescriptions=1 to in topic.
-//Enable it here if you want it enabled after a reboot
-bool SendEventDescriptions =1;
+// Settings that commands on the in topic can change at runtime (defined in main.cpp):
+// trace=1/0 (trace output on the USB serial port, default off), ota=1/0 (default on), and
+// sendeventdescriptions=1/0 (event descriptions in the out messages, default on; they can slow down
+// busy systems).
+extern bool TRACE;
+extern bool OTAUpdate;
+extern bool SendEventDescriptions;
 
 enum SecuritySystemCurrentStates
 {
@@ -116,22 +84,5 @@ enum SecuritySystemStates
 {
     SecuritySystemTargetState=0,SecuritySystemCurrentState=1
 };
-
-void serial_flush_buffer();
-void handleMqttKeepAlive();
-void sendMQTT(String topicNameSend, String dataStr,bool  retain);
-void sendCharMQTT(char* topic, char* data , bool retain);
-void subscribing(char* topicName);
-void readSerial();
-void answer_E0();
-boolean reconnect();
-PanelReply doLogin(const paradox::UserCode& code);
-void ControlPanel(const paradox::Command& data);
-void PanelStatus0();
-void PanelStatus1();
-void panelSetDate();
-void sendHomeBridgeState(int _partition, SecuritySystemStates _SystemState, SecuritySystemCurrentStates _SystemCurrentState);
-
-
 
 #endif /*main_h*/

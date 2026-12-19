@@ -1,0 +1,224 @@
+#include "PanelCommands.h"
+
+#include <time.h>
+
+#include "ArmState.h"
+#include "Log.h"
+#include "Mqtt.h"
+#include "PanelLink.h"
+
+bool PanelConnected = false;
+
+PanelReply doLogin(const paradox::UserCode& code){
+  byte data[MessageLength];
+  byte data1[MessageLength];
+
+  trc(F("Running doLogin Function"));
+  paradox::buildStartCommunication(data);
+  trc(F("sending command 0x5f to panel"));
+
+  writePanelFrame(data);
+  sleep(1);
+  PanelReply startReply = readSerialQuick(0x00, PanelReplyTimeoutMs);
+  if (startReply != ReplyOk)
+  {
+    trc(F("No reply to 0x5f command"));
+    return startReply;
+  }
+
+  trc(F("got callback from 0x5f command"));
+  paradox::buildLogin(data1, (const uint8_t*)inData, code, USE6DigitCode);
+  // Never trace this frame: bytes 14-16 carry the user code.
+  trc("sending command 0x00 to panel");
+
+  writePanelFrame(data1);
+  sleep(1);
+
+  PanelReply loginReply = readSerialQuick(0x10, PanelReplyTimeoutMs);
+  if (loginReply == ReplyOk)
+  {
+    PanelConnected = true;
+    trc(F("Panel login success"));
+  }
+  else
+  {
+    trc(F("Panel login failed"));
+  }
+
+  trc(F("Panel login complete"));
+  return loginReply;
+}
+
+// Ask the panel for status block 0 or 1 (RAM address 0x80) and wait for the matching reply.
+// Reading status changes nothing, so when no reply comes it is asked once more.
+// ReplyOk: the reply is in inData.
+static PanelReply requestStatusBlock(byte block){
+  byte data[MessageLength];
+  paradox::buildMemoryRead(data, paradox::kRamStatusBase + block);
+
+  PanelReply reply = ReplyTimeout;
+  for (int attempt = 1; attempt <= 2; attempt++)
+  {
+    if (attempt > 1)
+    {
+      trc(F("No reply to status request, trying once more"));
+      publishRawBytes(block == 0 ? "retry status 0" : "retry status 1", NULL, 0);
+    }
+    writePanelFrame(data);
+    reply = readSerialQuick(0x50, PanelReplyTimeoutMs, block);
+    if (reply != ReplyTimeout)
+    {
+      break;
+    }
+  }
+  return reply;
+}
+
+void PanelStatus0(){
+  trc(F("sending Panel Status 0 command to panel"));
+  if (requestStatusBlock(0) != ReplyOk)
+  {
+    trc(F("No reply to Panel Status 0"));
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to panel status 0\"}", false);
+    return;
+  }
+  paradox::SystemStatus status;
+  paradox::parseStatusBlock0((const uint8_t*)inData, status);
+
+  DynamicJsonDocument root(256);
+  root["Timer_Loss"] = String(status.timerLoss);
+  root["PowerTrouble"] = String(status.powerTrouble);
+  root["ACFailureTrouble"] = String(status.acFailure);
+  root["TelephoneLineTrouble"] = String(status.telephoneLine);
+  root["PSUDCVoltage"] = String(status.powerSupplyLevel);
+  root["BatteryDCVoltage"] = String(status.batteryLevel);
+  root["BatteryTrouble"] = String(status.batteryTrouble);
+  root["ACInputDCVoltageLevel"] = String(status.acInputLevel);
+  char output[256];
+  serializeJson(root, output);
+  char topic[128];
+  sprintf(topic, "%s/PanelStatus0", root_topicStatus);
+  sendCharMQTT(topic, output, false);
+
+  // Zones in four messages of 8: {"Z1":0,...,"Z8":0}
+  sprintf(topic, "%s/ZoneStatus", root_topicStatus);
+  for (int first = 0; first < paradox::kZoneCount; first += 8)
+  {
+    DynamicJsonDocument zoneJson(256);
+    for (int zone = first; zone < first + 8; zone++)
+    {
+      zoneJson["Z" + String(zone + 1)] = status.zoneOpen[zone] ? 1 : 0;
+    }
+    serializeJson(zoneJson, output);
+    sendCharMQTT(topic, output, false);
+  }
+}
+
+// Publish status/N/PanelStatus1 for one partition.
+static void publishPartitionStatus(int partition, const paradox::PartitionStatus& p)
+{
+  DynamicJsonDocument panelstatus1(256);
+  char panelst[256];
+  panelstatus1["Partition"] = partition;
+  panelstatus1["Fire"] = p.fire;
+  panelstatus1["Audible"] = p.audible;
+  panelstatus1["Silent"] = p.silent;
+  panelstatus1["AlarmFlg"] = p.alarm;
+  panelstatus1["StayFlg"] = p.stay;
+  panelstatus1["SleepFlg"] = p.sleep;
+  panelstatus1["ArmFlg"] = p.arm;
+  panelstatus1["zoneisbypassed"] = p.zoneBypassed;
+  serializeJson(panelstatus1, panelst);
+  char topic[128];
+  sprintf(topic, "%s/%d/PanelStatus1", root_topicStatus, partition);
+  sendCharMQTT(topic, panelst, false);
+}
+
+void PanelStatus1(){
+  trc(F("sending Panel Status 1 command to panel"));
+  if (requestStatusBlock(1) != ReplyOk)
+  {
+    trc(F("No reply to Panel Status 1"));
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to panel status 1\"}", false);
+    return;
+  }
+
+  paradox::PartitionStatus partitions[2];
+  paradox::parseStatusBlock1((const uint8_t*)inData, partitions);
+  for (int partition = 0; partition < 2; partition++)
+  {
+    publishPartitionStatus(partition, partitions[partition]);
+    setArmStatusFromPanel(partition, partitions[partition]);
+  }
+
+  sendArmStatus();
+}
+
+void panelSetDate(){
+  struct tm timeinfo;
+  if (!getLocalTime(&timeinfo))
+  {
+    Debug.println("Failed to obtain time");
+    trc(F("ERROR getting NTP Date "));
+    sendMQTT(root_topicStatus, "{\"status\":\"ERROR getting NTP Date  \" }", false);
+    return;
+  }
+
+  Debug.println(&timeinfo, "%A, %B %d %Y %H:%M:%S");
+
+  byte data[MessageLength];
+  paradox::buildSetDate(data, timeinfo.tm_year + 1900, timeinfo.tm_mon + 1, timeinfo.tm_mday,
+                        timeinfo.tm_hour, timeinfo.tm_min);
+  trc("sending setDate command to panel");
+  writePanelFrame(data);
+  PanelReply reply = readSerialQuick(0x30, PanelControlReplyTimeoutMs);
+  if (reply == ReplyTimeout)
+  {
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to setdate\"}", false);
+  }
+  else if (reply == ReplyError)
+  {
+    sendMQTT(root_topicStatus, "{\"status\":\"Panel rejected setdate\",\"code\":" + String((byte)inData[2]) + "}", false);
+  }
+
+  if (TRACE)
+  {
+    Debug.println(timeinfo.tm_hour);
+    Debug.println(timeinfo.tm_min);
+    Debug.println(timeinfo.tm_year);
+    Debug.println(timeinfo.tm_yday);
+    Debug.println(timeinfo.tm_wday);
+    Debug.println(timeinfo.tm_mon);
+    Debug.println(timeinfo.tm_mday);
+    Debug.println("***************");
+    for (int i = 0; i < MessageLength; i++)
+    {
+      Debug.print("Address-");
+      Debug.print(i);
+      Debug.print("=");
+      Debug.println(data[i], HEX);
+    }
+  }
+}
+
+void ControlPanel(const paradox::Command& data){
+  byte armdata[MessageLength];
+  paradox::buildControl(armdata, data.command, data.subcommand);
+
+  trc(F("sending Arm command to panel"));
+  writePanelFrame(armdata);
+
+  // Wait for the panel's answer and report a problem, but never send again by itself:
+  // bypass toggles, so a repeat could undo a bypass the panel already did.
+  PanelReply reply = readSerialQuick(0x40, PanelControlReplyTimeoutMs);
+  if (reply == ReplyTimeout)
+  {
+    trc(F("No reply to command"));
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to command\"}", false);
+  }
+  else if (reply == ReplyError)
+  {
+    trc(F("Panel rejected command"));
+    sendMQTT(root_topicStatus, "{\"status\":\"Panel rejected command\",\"code\":" + String((byte)inData[2]) + "}", false);
+  }
+}
