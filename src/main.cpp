@@ -1,8 +1,6 @@
 
 #include <main.h>
 
-const long  gmtOffset_sec =  3600 * timezone;
-
 HardwareSerial ParadoxSerial(2);
 HardwareSerial Debug(0);
 HardwareSerial GSMModule(1);
@@ -21,7 +19,6 @@ bool JsonParseError=false;
 bool initState=false;
  
 char inData[38]; // Allocate some space for the string
-byte pindex = 0; // Index into array; where to store the character
 
 long lastReconnectAttempt = 0;
 
@@ -105,6 +102,73 @@ void trc(String msg){
   Debug.println(msg);
   //sendMQTT(root_topicStatus,msg,false);
   }
+}
+
+#if PANEL_DEBUG
+// Publish bytes as hex to <Hostname>/status/raw. t= is milliseconds since boot, to see when frames arrive.
+void publishRawBytes(const char* label, const byte* bytes, int length){
+  char buf[200];
+  int n = snprintf(buf, sizeof(buf), "%s t=%lu:", label, millis());
+  for (int i = 0; i < length && n < (int)sizeof(buf) - 4; i++)
+  {
+    n += snprintf(buf + n, sizeof(buf) - n, " %02X", bytes[i]);
+  }
+  char rawTopic[64];
+  snprintf(rawTopic, sizeof(rawTopic), "%s/status/raw", Hostname);
+  client.publish(rawTopic, buf, false);
+}
+#else
+inline void publishRawBytes(const char* label, const byte* bytes, int length) {}
+#endif
+
+// Publish the last 37-byte frame from the panel (debug builds only)
+void publishRawInData(const char* label){
+  publishRawBytes(label, (const byte*)inData, MessageLength);
+}
+
+unsigned long lastPanelRxMillis = 0; // when the last byte from the panel arrived
+bool readFrame();
+void answer_E0();
+
+// Wait until the panel has sent nothing for PanelQuietMs, so a command doesn't arrive while the panel
+// is sending an event. Events that arrive meanwhile are handled as usual. Gives up after PanelQuietMaxWaitMs.
+void waitForQuietLine(){
+  unsigned long start = millis();
+  bool waited = false;
+  while (ParadoxSerial.available() > 0 || millis() - lastPanelRxMillis < PanelQuietMs)
+  {
+    if (millis() - start >= PanelQuietMaxWaitMs)
+    {
+      trc(F("Panel line not quiet, sending anyway"));
+      break;
+    }
+    waited = true;
+    if (readFrame())
+    {
+      publishRawInData("quiet");
+      if ((inData[0] & 0xF0) == 0xE0)
+      {
+        answer_E0();
+      }
+    }
+    yield();
+  }
+#if PANEL_DEBUG
+  if (waited)
+  {
+    char label[48];
+    snprintf(label, sizeof(label), "quiet-wait(%lu ms)", millis() - start);
+    publishRawBytes(label, NULL, 0);
+  }
+#endif
+}
+
+// Send a 37-byte frame to the panel once the line is quiet. Debug builds publish its first 4 bytes as
+// "sent", never more: the login frame carries the user code in bytes 14-16.
+void writePanelFrame(const byte* frame){
+  waitForQuietLine();
+  ParadoxSerial.write(frame, MessageLength);
+  publishRawBytes("sent", frame, 4);
 }
 
 void traceInData(){
@@ -241,25 +305,134 @@ void StartSSDP(){
   
 }
 
-void readSerialQuick(){
- while (ParadoxSerial.available()<37  )  
-  { 
-    yield(); 
-  }                            
-  {
-    memset(inData,0,sizeof(inData));
-    trc("Reading readSerialQuick");
-      pindex=0;
-  
-      while(pindex < 37) // Paradox packet is 37 bytes 
-      {
+// Frame reader with checksum check and resync.
+// Bytes from the panel go into a 37-byte window. When the window holds a valid frame it is copied
+// to inData. When it doesn't (line noise, or a lost byte that put the reader out of step), the
+// oldest byte is dropped and the next byte is read, so the reader lines up with the next real frame
+// without losing any of that frame's bytes.
+byte frameBuf[MessageLength];
+int frameLen = 0;
+int frameDroppedBytes = 0;
+#if PANEL_DEBUG
+byte frameDropped[MessageLength]; // the first dropped bytes of a resync, to see what the noise was
+#endif
 
-          inData[pindex++]=ParadoxSerial.read();  
-      } 
-      inData[++pindex]=0x00; // Make it print-friendly
-      trc("readSerialQuick data is");
-      traceInData();
+// Byte 36 is the low byte of the sum of bytes 0-35. A frame of all zeros also passes that check,
+// so it is rejected, and so is a frame type the panel doesn't send.
+bool isValidFrame(const byte* frame){
+  byte sum = 0;
+  bool allZero = true;
+  for (int i = 0; i < MessageLength - 1; i++)
+  {
+    sum += frame[i];
+    if (frame[i] != 0) allZero = false;
   }
+  if (allZero || sum != frame[MessageLength - 1])
+  {
+    return false;
+  }
+  switch (frame[0] & 0xF0)
+  {
+    case 0x00: // reply to 0x5F (start communication)
+    case 0x10: // login reply
+    case 0x30: // set date reply
+    case 0x40: // control (arm, disarm, bypass, PGM) reply
+    case 0x50: // panel status reply
+    case 0x70: // error reply
+    case 0xE0: // event
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Read the bytes that are waiting. Returns true when a valid frame is in inData.
+bool readFrame(){
+  while (ParadoxSerial.available() > 0)
+  {
+    if (frameLen == MessageLength)
+    {
+#if PANEL_DEBUG
+      if (frameDroppedBytes < MessageLength) frameDropped[frameDroppedBytes] = frameBuf[0];
+#endif
+      memmove(frameBuf, frameBuf + 1, MessageLength - 1);
+      frameLen--;
+      frameDroppedBytes++;
+    }
+    frameBuf[frameLen++] = ParadoxSerial.read();
+    lastPanelRxMillis = millis();
+
+    if (frameLen == MessageLength && isValidFrame(frameBuf))
+    {
+      memcpy(inData, frameBuf, MessageLength);
+      inData[MessageLength] = 0x00; // Make it print-friendly
+      frameLen = 0;
+      if (frameDroppedBytes > 0)
+      {
+        trc("Panel serial resynced, dropped bytes: " + String(frameDroppedBytes));
+#if PANEL_DEBUG
+        char label[48];
+        snprintf(label, sizeof(label), "resync(%d dropped, first ones)", frameDroppedBytes);
+        publishRawBytes(label, frameDropped, min(frameDroppedBytes, MessageLength));
+        publishRawInData("resync-frame");
+#endif
+        frameDroppedBytes = 0;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+// Wait for the panel's reply to a command whose reply starts with expectedReply (high nibble).
+// The panel can send events (0xEx frames) before the reply, for example the software log-on
+// event right after login. Those are handled as normal events and the wait goes on.
+// With expectedByte3 >= 0, a reply counts only if its byte 3 matches (the status block number),
+// so a late reply to an earlier request isn't taken for this one.
+// ReplyOk: the reply is in inData. ReplyError: the panel answered with an error (0x7x, kept in inData).
+// ReplyTimeout: nothing within timeoutMs (inData cleared), so a silent panel cannot hang the main loop.
+PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expectedByte3 = -1){
+  unsigned long waitStart = millis();
+  while (millis() - waitStart <= timeoutMs)
+  {
+    if (!readFrame())
+    {
+      yield();
+      continue;
+    }
+
+    trc("readSerialQuick data is");
+    traceInData();
+    publishRawInData("quick");
+
+    byte frameType = inData[0] & 0xF0;
+    if (frameType == 0xE0)
+    {
+      trc(F("Event received while waiting for a reply"));
+      answer_E0();
+      continue;
+    }
+    if (frameType == expectedReply && (expectedByte3 < 0 || inData[3] == expectedByte3))
+    {
+      return ReplyOk;
+    }
+    if (frameType == 0x70)
+    {
+      trc(F("Panel returned an error"));
+      return ReplyError;
+    }
+    trc(F("Unexpected reply ignored"));
+  }
+
+  trc("readSerialQuick timed out");
+  memset(inData,0,sizeof(inData));
+#if PANEL_DEBUG
+  char label[64];
+  snprintf(label, sizeof(label), "quick-timeout(waited for %02X, %d in window, %d unread)",
+           expectedReply, frameLen, ParadoxSerial.available());
+  publishRawBytes(label, frameBuf, frameLen);
+#endif
+  return ReplyTimeout;
 }
 
 void updateArmStatus(byte event, byte sub_event, byte partition){
@@ -487,9 +660,9 @@ void processMessage( byte event, byte sub_event, byte partition , String dummy, 
   
   if ((HomeKit ) && (event == 1 || event == 0))
   {
-    char output[128];
+    char output[192];
     
-    DynamicJsonDocument homekitmsg(128);
+    DynamicJsonDocument homekitmsg(192);
 
     //StaticJsonBuffer<128> jsonBuffer;
     //JsonObject& homekitmsg = jsonBuffer.createObject();
@@ -505,8 +678,8 @@ void processMessage( byte event, byte sub_event, byte partition , String dummy, 
 
   if (SendAllE0events)
   {
-    char outputMQ[256];
-     DynamicJsonDocument root(256);
+    char outputMQ[320];
+     DynamicJsonDocument root(384);
     //StaticJsonBuffer<256> jsonBuffer;
     //JsonObject& root = jsonBuffer.createObject();
     root["DTofEvent"] = dtOFEvent;
@@ -545,18 +718,12 @@ void sendCharMQTT(char* topic, char* data , bool retain){
 
 void readSerial(){
   
-    memset(inData,0,sizeof(inData));
-    trc("Reading main loop");
-    pindex=0;
-  
-    while(pindex < 37) // Paradox packet is 37 bytes 
+    if (!readFrame())
     {
-      int serialdata = ParadoxSerial.read();  
-
-      inData[pindex++]=serialdata;
-
-    } 
-    inData[++pindex]=0x00; // Make it print-friendly
+      return;
+    }
+    trc("Reading main loop");
+    publishRawInData("loop");
 
     if ((inData[0] & 0xF0) == 0xE0)
     { 
@@ -568,17 +735,59 @@ void readSerial(){
  
 }
 
+// Panel labels use Paradox's own 8-bit character set, not UTF-8. Sending those bytes as they are
+// made the MQTT payload invalid UTF-8 (for example 0x9D for "á"), which Home Assistant can't decode.
+// Characters 0x80-0xFF, from the "paradox-en" table of Paradox Alarm Interface
+// (github.com/ParadoxAlarmInterface/pai, paradox/lib/encodings/charmaps/en.py). Unused codes are spaces.
+static const char* const paradoxCharsHigh[128] = {
+  "Û", "Ù", "Ú", "Ü", "û", "ù", "ú", "Ô", // 0x80
+  "Ò", "Ó", "°", "ô", "ò", "ó", "ö", "¿", // 0x88
+  "Ê", "È", "É", "Ë", "ê", "è", "é", "ë", // 0x90
+  "Å", "Ä", "å", "â", "à", "á", "ä", "ª", // 0x98
+  "ª", "î", "ì", "í", "ï", "¡", "Ñ", "ñ", // 0xA0
+  "Ñ", " ", " ", " ", " ", " ", " ", "Æ", // 0xA8
+  "§", "±", " ", " ", " ", " ", "", "£", // 0xB0
+  " ", " ", " ", " ", "¶", "½", " ", "¼", // 0xB8
+  "ø", " ", "Ð", "ß", "ç", "®", " ", " ", // 0xC0
+  "µ", "ø", "ÿ", "Ã", "¢", "ã", "Õ", "õ", // 0xC8
+  "·", "¨", "°", " ", "´", "~", "÷", "«", // 0xD0
+  "»", " ", "\\", "×", "®", "©", " ", " ", // 0xD8
+  " ", " ", " ", " ", " ", " ", " ", " ", // 0xE0
+  " ", " ", " ", " ", " ", " ", " ", " ", // 0xE8
+  " ", " ", " ", " ", " ", " ", " ", " ", // 0xF0
+  " ", " ", " ", " ", " ", " ", " ", " ", // 0xF8
+};
+
+// Convert a fixed-length panel label to a trimmed UTF-8 String.
+String paradoxLabelToUtf8(const char* label, int length){
+  String result;
+  for (int i = 0; i < length; i++)
+  {
+    uint8_t c = (uint8_t)label[i];
+    if (c >= 0x80)
+    {
+      result += paradoxCharsHigh[c - 0x80];
+    }
+    else if (c < 0x20 || c == 0x7F)
+    {
+      result += ' ';
+    }
+    else
+    {
+      result += (char)c;
+    }
+  }
+  result.trim();
+  return result;
+}
+
 void answer_E0(){
                 
-  String zlabel=" ";
+  String zlabel="";
 
   if (inData[14] != 1)
   {
-    for (int k = 15; k <= 30; k++)
-    {
-      zlabel = zlabel + String(inData[k]);
-    }
-    zlabel.trim();
+    zlabel = paradoxLabelToUtf8(&inData[15], 16);
   }
   char dateOfEvent[16];
   sprintf(dateOfEvent, "%02d/%02d/%02d %02d:%02d" ,inData[2],inData[3],inData[4],inData[5],inData[6]);
@@ -678,6 +887,24 @@ void callback(char* topic, byte* payload, unsigned int length) {
       Debug.println("SendEventDescriptions is OFF");
       
     }
+#if PANEL_DEBUG
+    else if (progEvent.startsWith("baud="))
+    {
+      // Change the panel serial speed at runtime (not saved across restarts)
+      long baud = progEvent.substring(5).toInt();
+      if (baud >= 1200 && baud <= 115200)
+      {
+        ParadoxSerial.updateBaudRate(baud);
+        PanelConnected = false;
+        serial_flush_buffer();
+        sendMQTT(root_topicStatus, "{\"status\":\"Panel baud set to " + String(baud) + "\"}", false);
+      }
+      else
+      {
+        sendMQTT(root_topicStatus, "{\"status\":\"Invalid baud\"}", false);
+      }
+    }
+#endif
     
     else 
     {
@@ -701,7 +928,14 @@ void callback(char* topic, byte* payload, unsigned int length) {
   if (!PanelConnected)
   {
     trc(F("Panel not logged in"));
-    doLogin(data);//.PcPasswordFirst2Digits, data.PcPasswordSecond2Digits);
+    if (doLogin(data) == ReplyTimeout)
+    {
+      // Only when the panel didn't answer. A rejected code is never retried:
+      // repeated wrong codes can lock the keypad out.
+      trc(F("No reply to login, trying once more"));
+      publishRawBytes("retry login", NULL, 0);
+      doLogin(data);
+    }
     trc(PanelConnected?"Panel logged in":"Panel login failed");
   }
       
@@ -841,7 +1075,9 @@ void panelSetDate(){
     
      byte actualHour = timeinfo.tm_hour  & 0xFF;
      byte actualMinute = timeinfo.tm_min  & 0xFF;
-     byte actualyear = (timeinfo.tm_year - 100) & 0xFF ;
+     int fullYear = timeinfo.tm_year + 1900;
+     byte actualCentury = fullYear / 100;
+     byte actualyear = fullYear % 100;
      byte actualMonth = (timeinfo.tm_mon+1)  & 0xFF;
      byte actualday = timeinfo.tm_mday  & 0xFF;
 
@@ -852,7 +1088,7 @@ void panelSetDate(){
      memset(data, 0, sizeof(data));
 
      data[0] = 0x30;
-     data[4] = 21 & 0xFF;         //Century
+     data[4] = actualCentury;     //Century (20 for 2026, as in the panel's event frames)
      data[5] = actualyear;   //Year
      data[6] = actualMonth;  //Month
      data[7] = actualday;    //Day
@@ -868,7 +1104,16 @@ void panelSetDate(){
 
      data[36] = checksumCalculate(checksum);
       trc("sending setDate command to panel");
-      ParadoxSerial.write(data, MessageLength);
+      writePanelFrame(data);
+      PanelReply reply = readSerialQuick(0x30, PanelControlReplyTimeoutMs);
+      if (reply == ReplyTimeout)
+      {
+        sendMQTT(root_topicStatus, "{\"status\":\"No reply to setdate\"}", false);
+      }
+      else if (reply == ReplyError)
+      {
+        sendMQTT(root_topicStatus, "{\"status\":\"Panel rejected setdate\",\"code\":" + String((byte)inData[2]) + "}", false);
+      }
   
 if (TRACE)
     {
@@ -918,8 +1163,21 @@ void ControlPanel(inPayload data){
   armdata[36] = checksumCalculate(checksum);
   
   trc(F("sending Arm command to panel"));
-  ParadoxSerial.write(armdata, MessageLength);
-  
+  writePanelFrame(armdata);
+
+  // Wait for the panel's answer and report a problem, but never send again by itself:
+  // bypass toggles, so a repeat could undo a bypass the panel already did.
+  PanelReply reply = readSerialQuick(0x40, PanelControlReplyTimeoutMs);
+  if (reply == ReplyTimeout)
+  {
+    trc(F("No reply to command"));
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to command\"}", false);
+  }
+  else if (reply == ReplyError)
+  {
+    trc(F("Panel rejected command"));
+    sendMQTT(root_topicStatus, "{\"status\":\"Panel rejected command\",\"code\":" + String((byte)inData[2]) + "}", false);
+  }
 }
 
 void PanelDisconnect(){
@@ -937,32 +1195,54 @@ void PanelDisconnect(){
     checksum += data[x];
   }
   data[36] = checksumCalculate(checksum);  
-  ParadoxSerial.write(data, MessageLength);
+  writePanelFrame(data);
   
 }
 
-void PanelStatus0(){
+// Ask the panel for status block 0 or 1 (RAM address 0x80) and wait for the matching reply.
+// Reading status changes nothing, so when no reply comes it is asked once more.
+// ReplyOk: the reply is in inData.
+PanelReply requestStatusBlock(byte block){
   byte data[MessageLength] = {};
-  byte checksum;
-  memset(data, 0, sizeof(data));
+  byte checksum = 0;
 
   data[0] = 0x50;
   data[1] = 0x00;
   data[2] = 0x80;
-  data[3] = 0x00;
+  data[3] = block;
   data[33] = 0x05;
- checksum = 0;
   for (int x = 0; x < MessageLength - 1; x++)
   {
     checksum += data[x];
   }
-
   data[36] = checksumCalculate(checksum);
+
+  PanelReply reply = ReplyTimeout;
+  for (int attempt = 1; attempt <= 2; attempt++)
+  {
+    if (attempt > 1)
+    {
+      trc(F("No reply to status request, trying once more"));
+      publishRawBytes(block == 0 ? "retry status 0" : "retry status 1", NULL, 0);
+    }
+    writePanelFrame(data);
+    reply = readSerialQuick(0x50, PanelReplyTimeoutMs, block);
+    if (reply != ReplyTimeout)
+    {
+      break;
+    }
+  }
+  return reply;
+}
+
+void PanelStatus0(){
   trc(F("sending Panel Status 0 command to panel"));
-  ParadoxSerial.write(data, MessageLength);  
-
-
-   readSerialQuick();
+  if (requestStatusBlock(0) != ReplyOk)
+  {
+    trc(F("No reply to Panel Status 0"));
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to panel status 0\"}", false);
+    return;
+  }
    bool Timer_Loss = bitRead(inData[4],7);
     bool PowerTrouble  = bitRead(inData[4],1);
     bool ACFailureTroubleIndicator = bitRead(inData[6],1);
@@ -1078,28 +1358,13 @@ void createPabelstatus1Message()
 
 
 void PanelStatus1(){
-  byte data[MessageLength] = {};
-  byte checksum;
-  memset(data, 0, sizeof(data));
-
-
-  data[0] = 0x50;
-  data[1] = 0x00;
-  data[2] = 0x80;
-  data[3] = 0x01;
-  data[33] = 0x05;
-
-  checksum = 0;
-  for (int x = 0; x < MessageLength - 1; x++)
-  {
-    checksum += data[x];
-  }
-  data[36] = checksumCalculate(checksum);
   trc(F("sending Panel Status 1 command to panel"));
-  
-  ParadoxSerial.write(data, MessageLength);
-  
-  readSerialQuick();
+  if (requestStatusBlock(1) != ReplyOk)
+  {
+    trc(F("No reply to Panel Status 1"));
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to panel status 1\"}", false);
+    return;
+  }
 
   
  _PanelStatus1msg.Partition=0;
@@ -1130,7 +1395,9 @@ void PanelStatus1(){
 
 
 
-void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
+// Log in to the panel. ReplyTimeout means the panel didn't answer (worth one more try);
+// ReplyError means it answered with an error, for example a wrong user code.
+PanelReply doLogin(inPayload _inpayload){
   byte data[MessageLength] = {};
   byte data1[MessageLength] = {};
   byte checksum;
@@ -1164,9 +1431,14 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
         Debug.println();
       }
 
-    ParadoxSerial.write(data, MessageLength);
+    writePanelFrame(data);
     sleep(1);
-    readSerialQuick();
+    PanelReply startReply = readSerialQuick(0x00, PanelReplyTimeoutMs);
+    if (startReply != ReplyOk)
+    {
+      trc(F("No reply to 0x5f command"));
+      return startReply;
+    }
 
     
     trc(F("got callback from 0x5f command"));
@@ -1175,7 +1447,7 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
       data1[5] = inData[5];
       data1[6] = inData[6];
       data1[7] = inData[7];
-      data1[7] = inData[8];
+      data1[8] = inData[8];
       data1[9] = inData[9];
       //data1[10] = pass1; //panel pc password digit 1 & 2
       //data1[11] = pass2; //panel pc password digit 3 & 4
@@ -1205,11 +1477,11 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
         Debug.println();
       }
 
-      ParadoxSerial.write(data1, MessageLength);  
+      writePanelFrame(data1);  
       sleep(1);
            
-      readSerialQuick();
-      if ((inData[0] & 0xF0) == 0x10)
+      PanelReply loginReply = readSerialQuick(0x10, PanelReplyTimeoutMs);
+      if (loginReply == ReplyOk)
       {
         PanelConnected = true;
         trc(F("Panel login success"));
@@ -1219,6 +1491,7 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
       
       
       trc(F("Panel login complete"));
+      return loginReply;
 }
 
 struct inPayload Decodejson(char *Payload){
@@ -1336,6 +1609,8 @@ void serial_flush_buffer(){
   {
     trc("flushing........");
   }
+  frameLen = 0;
+  frameDroppedBytes = 0;
   trc("serial clean");
 }
 
@@ -1462,13 +1737,13 @@ void setup_wifi(){
   
     trc(F("Setting Mqtt Server values"));
     trc(F("mqtt_server : "));
-    trc(mqtt_server);
+    trc(Mqtt_ServerAddress);
     trc(F("mqtt_server_port : "));
-    trc(mqtt_port);
+    trc(Mqtt_ServerPort);
 
     trc(F("Setting Mqtt Server connection"));
-    unsigned int mqtt_port_x = atoi (mqtt_port); 
-    client.setServer(mqtt_server, mqtt_port_x);
+    unsigned int mqtt_port_x = atoi (Mqtt_ServerPort);
+    client.setServer(Mqtt_ServerAddress, mqtt_port_x);
     
     client.setCallback(callback);
    
@@ -1547,6 +1822,9 @@ void setup() {
 
   
   ParadoxSerial.begin(9600 ,SERIAL_8N1);
+  // Must come after begin() in Arduino core 1.0.6: it resizes the existing receive queue,
+  // and before begin() it does nothing.
+  ParadoxSerial.setRxBufferSize(PanelRxBufferSize);
   
   Debug.begin(9600,SERIAL_8N1);
 
@@ -1609,7 +1887,7 @@ void setup() {
   sendCharMQTT(root_topicStatus, readymsg, false);
   lastReconnectAttempt = 0;
   serial_flush_buffer();
-  configTime(gmtOffset_sec, 0, ntpServer);
+  configTzTime(TZ_INFO, ntpServer);
 
   if (ArmStateRefresh>0)
    timer.setInterval(ArmStateRefresh*1000, sendArmStatus);
@@ -1621,16 +1899,11 @@ void setup() {
 
 void loop() {
 
-  if (ParadoxSerial.available()>=MessageLength)
-   readSerial();  
-   
-   if ( (inData[0] & 0xF0) != 0xE0 && (inData[0] & 0xF0) != 0x40 && (inData[0] & 0xF0) != 0x50 && (inData[0] & 0xF0) != 0x30 && (inData[0] & 0xF0) != 0x70)
-    {
-      trc(F("start serial_flush_buffer"));
-      memset(inData,0,sizeof(inData));
-      serial_flush_buffer(); 
-      
-    }
+  // readFrame() checks each frame and resyncs by itself, so no flush is needed here
+  if (ParadoxSerial.available() > 0)
+  {
+    readSerial();
+  }
     if (OTAUpdate==1)
     {
       ArduinoOTA.handle();

@@ -40,7 +40,9 @@
 #define Hostname          "paradox32CTL" //not more than 15
 
 
-#define timezone 2 //for setdate command
+// Local time zone for the setdate command, as a POSIX TZ string, so daylight saving time is handled.
+// Central Europe: "CET-1CEST,M3.5.0,M10.5.0/3". UK: "GMT0BST,M3.5.0/1,M10.5.0". US Eastern: "EST5EDT,M3.2.0,M11.1.0".
+#define TZ_INFO "CET-1CEST,M3.5.0,M10.5.0/3"
 const char* ntpServer = "pool.ntp.org";
 
 
@@ -54,6 +56,20 @@ const char* ntpServer = "pool.ntp.org";
 #define PGMoff 0x33
 
 #define MessageLength 37
+
+// Receive buffer for the panel serial port. 1024 bytes hold about 1 s of panel data at 9600 baud
+// (960 bytes/s), so short Wi-Fi or MQTT stalls in the main loop don't drop panel bytes. Core default: 256.
+#define PanelRxBufferSize 1024
+
+// Command timing, in milliseconds. A 15-minute test showed that a command the panel gets while it is
+// sending an event (one frame takes about 39 ms at 9600 baud) is often ignored or its reply is mangled.
+#define PanelQuietMs 50                  // before sending, wait until the panel has sent nothing for this long
+#define PanelQuietMaxWaitMs 500          // ...but send anyway after waiting this long
+#define PanelReplyTimeoutMs 1000         // reply to login or status (normally about 80 ms); one retry after that
+#define PanelControlReplyTimeoutMs 2000  // reply to arm, disarm, bypass, PGM or setdate; never retried
+
+// Result of waiting for a reply from the panel
+enum PanelReply { ReplyOk, ReplyError, ReplyTimeout };
 
 #define LED LED_BUILTIN
 
@@ -70,6 +86,15 @@ bool usePartitions= 0; //If you use partitions enable this to get partition numb
 int ArmStateRefresh = 0 ; //will send arm state every 30 seconds dont use smaller then 30, 0 to disable;
 
 bool TRACE = 0;
+
+// Panel serial debugging, off by default. When 1:
+// - every 37-byte frame from the panel is published as hex to <Hostname>/status/raw
+//   (labels: "quick" = reply to a command, "loop" = unsolicited frame, "quick-timeout" = no reply)
+// - "baud=<rate>" on the in topic changes the panel serial speed until the next restart
+// Build with it on: pio run -e debug   (env in platformio.ini)
+#ifndef PANEL_DEBUG
+#define PANEL_DEBUG 0
+#endif
 bool OTAUpdate = 1;
 
 
@@ -107,7 +132,7 @@ void readSerial();
 void answer_E0();
 boolean reconnect();
 struct inPayload Decodejson(char *Payload);
-void doLogin(inPayload _inpayload);//byte pass1, byte pass2);
+PanelReply doLogin(inPayload _inpayload);
 void ControlPanel(inPayload data);
 void ArmState();
 void PanelStatus0();
