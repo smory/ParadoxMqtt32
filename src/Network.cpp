@@ -11,7 +11,6 @@
 #include "CommandHandler.h"
 #include "Log.h"
 #include "Mqtt.h"
-#include "PanelLink.h"
 
 WebServer HTTP(80);
 
@@ -81,7 +80,6 @@ void setup_wifi(){
       trc(F("failed to open config file for writing"));
     }
 
-    serializeJson(json, ParadoxSerial);
     serializeJson(json, configFile);
     configFile.close();
   }
@@ -121,7 +119,6 @@ void mountfs(){
         DynamicJsonDocument json(1024);
         auto deserializeError = deserializeJson(json, buf.get(), size);
 
-        serializeJson(json, ParadoxSerial);
         if (!deserializeError) {
           trc(F("\nparsed json"));
 
