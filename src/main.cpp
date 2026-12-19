@@ -126,9 +126,47 @@ void publishRawInData(const char* label){
   publishRawBytes(label, (const byte*)inData, MessageLength);
 }
 
-// Send a 37-byte frame to the panel. Debug builds publish its first 4 bytes as "sent", never more:
-// the login frame carries the user code in bytes 14-16.
+unsigned long lastPanelRxMillis = 0; // when the last byte from the panel arrived
+bool readFrame();
+void answer_E0();
+
+// Wait until the panel has sent nothing for PanelQuietMs, so a command doesn't arrive while the panel
+// is sending an event. Events that arrive meanwhile are handled as usual. Gives up after PanelQuietMaxWaitMs.
+void waitForQuietLine(){
+  unsigned long start = millis();
+  bool waited = false;
+  while (ParadoxSerial.available() > 0 || millis() - lastPanelRxMillis < PanelQuietMs)
+  {
+    if (millis() - start >= PanelQuietMaxWaitMs)
+    {
+      trc(F("Panel line not quiet, sending anyway"));
+      break;
+    }
+    waited = true;
+    if (readFrame())
+    {
+      publishRawInData("quiet");
+      if ((inData[0] & 0xF0) == 0xE0)
+      {
+        answer_E0();
+      }
+    }
+    yield();
+  }
+#if PANEL_DEBUG
+  if (waited)
+  {
+    char label[48];
+    snprintf(label, sizeof(label), "quiet-wait(%lu ms)", millis() - start);
+    publishRawBytes(label, NULL, 0);
+  }
+#endif
+}
+
+// Send a 37-byte frame to the panel once the line is quiet. Debug builds publish its first 4 bytes as
+// "sent", never more: the login frame carries the user code in bytes 14-16.
 void writePanelFrame(const byte* frame){
+  waitForQuietLine();
   ParadoxSerial.write(frame, MessageLength);
   publishRawBytes("sent", frame, 4);
 }
@@ -322,6 +360,7 @@ bool readFrame(){
       frameDroppedBytes++;
     }
     frameBuf[frameLen++] = ParadoxSerial.read();
+    lastPanelRxMillis = millis();
 
     if (frameLen == MessageLength && isValidFrame(frameBuf))
     {
@@ -348,11 +387,13 @@ bool readFrame(){
 // Wait for the panel's reply to a command whose reply starts with expectedReply (high nibble).
 // The panel can send events (0xEx frames) before the reply, for example the software log-on
 // event right after login. Those are handled as normal events and the wait goes on.
-// Returns true with the reply in inData. Returns false on an error reply (0x7x, kept in inData)
-// or when no reply arrives within 3 s (inData cleared), so a silent panel cannot hang the main loop.
-bool readSerialQuick(byte expectedReply){
+// With expectedByte3 >= 0, a reply counts only if its byte 3 matches (the status block number),
+// so a late reply to an earlier request isn't taken for this one.
+// ReplyOk: the reply is in inData. ReplyError: the panel answered with an error (0x7x, kept in inData).
+// ReplyTimeout: nothing within timeoutMs (inData cleared), so a silent panel cannot hang the main loop.
+PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expectedByte3 = -1){
   unsigned long waitStart = millis();
-  while (millis() - waitStart <= 3000)
+  while (millis() - waitStart <= timeoutMs)
   {
     if (!readFrame())
     {
@@ -371,14 +412,14 @@ bool readSerialQuick(byte expectedReply){
       answer_E0();
       continue;
     }
-    if (frameType == expectedReply)
+    if (frameType == expectedReply && (expectedByte3 < 0 || inData[3] == expectedByte3))
     {
-      return true;
+      return ReplyOk;
     }
     if (frameType == 0x70)
     {
       trc(F("Panel returned an error"));
-      return false;
+      return ReplyError;
     }
     trc(F("Unexpected reply ignored"));
   }
@@ -391,7 +432,7 @@ bool readSerialQuick(byte expectedReply){
            expectedReply, frameLen, ParadoxSerial.available());
   publishRawBytes(label, frameBuf, frameLen);
 #endif
-  return false;
+  return ReplyTimeout;
 }
 
 void updateArmStatus(byte event, byte sub_event, byte partition){
@@ -887,7 +928,14 @@ void callback(char* topic, byte* payload, unsigned int length) {
   if (!PanelConnected)
   {
     trc(F("Panel not logged in"));
-    doLogin(data);//.PcPasswordFirst2Digits, data.PcPasswordSecond2Digits);
+    if (doLogin(data) == ReplyTimeout)
+    {
+      // Only when the panel didn't answer. A rejected code is never retried:
+      // repeated wrong codes can lock the keypad out.
+      trc(F("No reply to login, trying once more"));
+      publishRawBytes("retry login", NULL, 0);
+      doLogin(data);
+    }
     trc(PanelConnected?"Panel logged in":"Panel login failed");
   }
       
@@ -1057,6 +1105,15 @@ void panelSetDate(){
      data[36] = checksumCalculate(checksum);
       trc("sending setDate command to panel");
       writePanelFrame(data);
+      PanelReply reply = readSerialQuick(0x30, PanelControlReplyTimeoutMs);
+      if (reply == ReplyTimeout)
+      {
+        sendMQTT(root_topicStatus, "{\"status\":\"No reply to setdate\"}", false);
+      }
+      else if (reply == ReplyError)
+      {
+        sendMQTT(root_topicStatus, "{\"status\":\"Panel rejected setdate\",\"code\":" + String((byte)inData[2]) + "}", false);
+      }
   
 if (TRACE)
     {
@@ -1107,7 +1164,20 @@ void ControlPanel(inPayload data){
   
   trc(F("sending Arm command to panel"));
   writePanelFrame(armdata);
-  
+
+  // Wait for the panel's answer and report a problem, but never send again by itself:
+  // bypass toggles, so a repeat could undo a bypass the panel already did.
+  PanelReply reply = readSerialQuick(0x40, PanelControlReplyTimeoutMs);
+  if (reply == ReplyTimeout)
+  {
+    trc(F("No reply to command"));
+    sendMQTT(root_topicStatus, "{\"status\":\"No reply to command\"}", false);
+  }
+  else if (reply == ReplyError)
+  {
+    trc(F("Panel rejected command"));
+    sendMQTT(root_topicStatus, "{\"status\":\"Panel rejected command\",\"code\":" + String((byte)inData[2]) + "}", false);
+  }
 }
 
 void PanelDisconnect(){
@@ -1129,27 +1199,45 @@ void PanelDisconnect(){
   
 }
 
-void PanelStatus0(){
+// Ask the panel for status block 0 or 1 (RAM address 0x80) and wait for the matching reply.
+// Reading status changes nothing, so when no reply comes it is asked once more.
+// ReplyOk: the reply is in inData.
+PanelReply requestStatusBlock(byte block){
   byte data[MessageLength] = {};
-  byte checksum;
-  memset(data, 0, sizeof(data));
+  byte checksum = 0;
 
   data[0] = 0x50;
   data[1] = 0x00;
   data[2] = 0x80;
-  data[3] = 0x00;
+  data[3] = block;
   data[33] = 0x05;
- checksum = 0;
   for (int x = 0; x < MessageLength - 1; x++)
   {
     checksum += data[x];
   }
-
   data[36] = checksumCalculate(checksum);
-  trc(F("sending Panel Status 0 command to panel"));
-  writePanelFrame(data);  
 
-  if (!readSerialQuick(0x50))
+  PanelReply reply = ReplyTimeout;
+  for (int attempt = 1; attempt <= 2; attempt++)
+  {
+    if (attempt > 1)
+    {
+      trc(F("No reply to status request, trying once more"));
+      publishRawBytes(block == 0 ? "retry status 0" : "retry status 1", NULL, 0);
+    }
+    writePanelFrame(data);
+    reply = readSerialQuick(0x50, PanelReplyTimeoutMs, block);
+    if (reply != ReplyTimeout)
+    {
+      break;
+    }
+  }
+  return reply;
+}
+
+void PanelStatus0(){
+  trc(F("sending Panel Status 0 command to panel"));
+  if (requestStatusBlock(0) != ReplyOk)
   {
     trc(F("No reply to Panel Status 0"));
     sendMQTT(root_topicStatus, "{\"status\":\"No reply to panel status 0\"}", false);
@@ -1270,28 +1358,8 @@ void createPabelstatus1Message()
 
 
 void PanelStatus1(){
-  byte data[MessageLength] = {};
-  byte checksum;
-  memset(data, 0, sizeof(data));
-
-
-  data[0] = 0x50;
-  data[1] = 0x00;
-  data[2] = 0x80;
-  data[3] = 0x01;
-  data[33] = 0x05;
-
-  checksum = 0;
-  for (int x = 0; x < MessageLength - 1; x++)
-  {
-    checksum += data[x];
-  }
-  data[36] = checksumCalculate(checksum);
   trc(F("sending Panel Status 1 command to panel"));
-  
-  writePanelFrame(data);
-  
-  if (!readSerialQuick(0x50))
+  if (requestStatusBlock(1) != ReplyOk)
   {
     trc(F("No reply to Panel Status 1"));
     sendMQTT(root_topicStatus, "{\"status\":\"No reply to panel status 1\"}", false);
@@ -1327,7 +1395,9 @@ void PanelStatus1(){
 
 
 
-void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
+// Log in to the panel. ReplyTimeout means the panel didn't answer (worth one more try);
+// ReplyError means it answered with an error, for example a wrong user code.
+PanelReply doLogin(inPayload _inpayload){
   byte data[MessageLength] = {};
   byte data1[MessageLength] = {};
   byte checksum;
@@ -1363,10 +1433,11 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
 
     writePanelFrame(data);
     sleep(1);
-    if (!readSerialQuick(0x00))
+    PanelReply startReply = readSerialQuick(0x00, PanelReplyTimeoutMs);
+    if (startReply != ReplyOk)
     {
       trc(F("No reply to 0x5f command"));
-      return;
+      return startReply;
     }
 
     
@@ -1409,7 +1480,8 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
       writePanelFrame(data1);  
       sleep(1);
            
-      if (readSerialQuick(0x10))
+      PanelReply loginReply = readSerialQuick(0x10, PanelReplyTimeoutMs);
+      if (loginReply == ReplyOk)
       {
         PanelConnected = true;
         trc(F("Panel login success"));
@@ -1419,6 +1491,7 @@ void doLogin(inPayload _inpayload){//byte pass1, byte pass2){
       
       
       trc(F("Panel login complete"));
+      return loginReply;
 }
 
 struct inPayload Decodejson(char *Payload){

@@ -61,6 +61,16 @@ const char* ntpServer = "pool.ntp.org";
 // (960 bytes/s), so short Wi-Fi or MQTT stalls in the main loop don't drop panel bytes. Core default: 256.
 #define PanelRxBufferSize 1024
 
+// Command timing, in milliseconds. A 15-minute test showed that a command the panel gets while it is
+// sending an event (one frame takes about 39 ms at 9600 baud) is often ignored or its reply is mangled.
+#define PanelQuietMs 50                  // before sending, wait until the panel has sent nothing for this long
+#define PanelQuietMaxWaitMs 500          // ...but send anyway after waiting this long
+#define PanelReplyTimeoutMs 1000         // reply to login or status (normally about 80 ms); one retry after that
+#define PanelControlReplyTimeoutMs 2000  // reply to arm, disarm, bypass, PGM or setdate; never retried
+
+// Result of waiting for a reply from the panel
+enum PanelReply { ReplyOk, ReplyError, ReplyTimeout };
+
 #define LED LED_BUILTIN
 
 
@@ -122,7 +132,7 @@ void readSerial();
 void answer_E0();
 boolean reconnect();
 struct inPayload Decodejson(char *Payload);
-void doLogin(inPayload _inpayload);//byte pass1, byte pass2);
+PanelReply doLogin(inPayload _inpayload);
 void ControlPanel(inPayload data);
 void ArmState();
 void PanelStatus0();
