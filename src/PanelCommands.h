@@ -8,7 +8,8 @@
 extern bool PanelConnected;
 
 // Log in to the panel. ReplyTimeout means the panel didn't answer (worth one more try);
-// ReplyError means it answered with an error, for example a wrong user code.
+// ReplyError means it answered with an error, for example a wrong user code. Unless ReplyOk, the session is
+// forgotten (PanelConnected false).
 PanelReply doLogin(const paradox::UserCode& code);
 
 // True when the session is open and was opened by this bridge with this code. The panel checks the

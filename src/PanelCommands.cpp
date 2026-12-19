@@ -83,6 +83,8 @@ PanelReply doLogin(const paradox::UserCode& code){
   if (startReply != ReplyOk)
   {
     trc(F("No reply to 0x5f command"));
+    // A log-on event handled while waiting (another module logging in) may have set PanelConnected
+    panelSessionClosed();
     return startReply;
   }
 
@@ -104,6 +106,9 @@ PanelReply doLogin(const paradox::UserCode& code){
   }
   else
   {
+    // The panel may keep a session an earlier code opened, and a log-on event handled while waiting
+    // may have set PanelConnected: neither may let a command with this code through.
+    panelSessionClosed();
     trc(F("Panel login failed"));
   }
 

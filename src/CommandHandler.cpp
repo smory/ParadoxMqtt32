@@ -112,7 +112,9 @@ static void runPanelCommand(const paradox::Command& data){
     trc(PanelConnected ? "Panel logged in" : "Panel login failed");
   }
 
-  if (!PanelConnected)
+  // Only a session this command's code opened: PanelConnected alone can be set by another module's
+  // log-on event while the login waits for its reply.
+  if (!sessionOpenWithCode(data.code))
   {
     trc(F("Problem connecting to panel"));
     sendMQTT(root_topicStatus, "{\"status\":\"Problem connecting to panel\"}", false);
