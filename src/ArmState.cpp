@@ -52,7 +52,7 @@ void updateArmStatus(byte event, byte sub_event, byte partition){
     }
     else if (sub_event == 4)
     {
-      hassioStatus[partition].stringArmStatus = "armed_home";
+      hassioStatus[partition].stringArmStatus = "armed_night";
       homekitStatus[partition].stringArmStatus = "NIGHT_ARM";
       homekitStatus[partition].intArmStatus = SecuritySystemCurrentStates::NIGHT_ARM;
     }
@@ -77,7 +77,7 @@ void setArmStatusFromPanel(int partition, const paradox::PartitionStatus& flags)
   }
   else if (flags.sleep)
   {
-    hassioStatus[partition].stringArmStatus = "armed_home";
+    hassioStatus[partition].stringArmStatus = "armed_night";
     homekitStatus[partition].stringArmStatus = "NIGHT_ARM";
     homekitStatus[partition].intArmStatus = 2;
   }

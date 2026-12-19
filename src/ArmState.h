@@ -6,7 +6,7 @@
 
 struct paradoxArm {
   int intArmStatus;        // SecuritySystemCurrentStates (HomeKit)
-  String stringArmStatus;  // "disarmed", "armed_home", "armed_away", "pending", "triggered" (HA) or HomeKit names
+  String stringArmStatus;  // "disarmed", "armed_home", "armed_night", "armed_away", "pending", "triggered" (HA) or HomeKit names
   int Partition;
   int sent;                // intArmStatus last published from an event
   int TargetState;
