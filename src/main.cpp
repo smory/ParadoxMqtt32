@@ -515,9 +515,9 @@ void processMessage( byte event, byte sub_event, byte partition , String dummy, 
   
   if ((HomeKit ) && (event == 1 || event == 0))
   {
-    char output[128];
+    char output[192];
     
-    DynamicJsonDocument homekitmsg(128);
+    DynamicJsonDocument homekitmsg(192);
 
     //StaticJsonBuffer<128> jsonBuffer;
     //JsonObject& homekitmsg = jsonBuffer.createObject();
@@ -533,8 +533,8 @@ void processMessage( byte event, byte sub_event, byte partition , String dummy, 
 
   if (SendAllE0events)
   {
-    char outputMQ[256];
-     DynamicJsonDocument root(256);
+    char outputMQ[320];
+     DynamicJsonDocument root(384);
     //StaticJsonBuffer<256> jsonBuffer;
     //JsonObject& root = jsonBuffer.createObject();
     root["DTofEvent"] = dtOFEvent;
@@ -596,17 +596,59 @@ void readSerial(){
  
 }
 
+// Panel labels use Paradox's own 8-bit character set, not UTF-8. Sending those bytes as they are
+// made the MQTT payload invalid UTF-8 (for example 0x9D for "á"), which Home Assistant can't decode.
+// Characters 0x80-0xFF, from the "paradox-en" table of Paradox Alarm Interface
+// (github.com/ParadoxAlarmInterface/pai, paradox/lib/encodings/charmaps/en.py). Unused codes are spaces.
+static const char* const paradoxCharsHigh[128] = {
+  "Û", "Ù", "Ú", "Ü", "û", "ù", "ú", "Ô", // 0x80
+  "Ò", "Ó", "°", "ô", "ò", "ó", "ö", "¿", // 0x88
+  "Ê", "È", "É", "Ë", "ê", "è", "é", "ë", // 0x90
+  "Å", "Ä", "å", "â", "à", "á", "ä", "ª", // 0x98
+  "ª", "î", "ì", "í", "ï", "¡", "Ñ", "ñ", // 0xA0
+  "Ñ", " ", " ", " ", " ", " ", " ", "Æ", // 0xA8
+  "§", "±", " ", " ", " ", " ", "", "£", // 0xB0
+  " ", " ", " ", " ", "¶", "½", " ", "¼", // 0xB8
+  "ø", " ", "Ð", "ß", "ç", "®", " ", " ", // 0xC0
+  "µ", "ø", "ÿ", "Ã", "¢", "ã", "Õ", "õ", // 0xC8
+  "·", "¨", "°", " ", "´", "~", "÷", "«", // 0xD0
+  "»", " ", "\\", "×", "®", "©", " ", " ", // 0xD8
+  " ", " ", " ", " ", " ", " ", " ", " ", // 0xE0
+  " ", " ", " ", " ", " ", " ", " ", " ", // 0xE8
+  " ", " ", " ", " ", " ", " ", " ", " ", // 0xF0
+  " ", " ", " ", " ", " ", " ", " ", " ", // 0xF8
+};
+
+// Convert a fixed-length panel label to a trimmed UTF-8 String.
+String paradoxLabelToUtf8(const char* label, int length){
+  String result;
+  for (int i = 0; i < length; i++)
+  {
+    uint8_t c = (uint8_t)label[i];
+    if (c >= 0x80)
+    {
+      result += paradoxCharsHigh[c - 0x80];
+    }
+    else if (c < 0x20 || c == 0x7F)
+    {
+      result += ' ';
+    }
+    else
+    {
+      result += (char)c;
+    }
+  }
+  result.trim();
+  return result;
+}
+
 void answer_E0(){
                 
-  String zlabel=" ";
+  String zlabel="";
 
   if (inData[14] != 1)
   {
-    for (int k = 15; k <= 30; k++)
-    {
-      zlabel = zlabel + String(inData[k]);
-    }
-    zlabel.trim();
+    zlabel = paradoxLabelToUtf8(&inData[15], 16);
   }
   char dateOfEvent[16];
   sprintf(dateOfEvent, "%02d/%02d/%02d %02d:%02d" ,inData[2],inData[3],inData[4],inData[5],inData[6]);
