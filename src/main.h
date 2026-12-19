@@ -70,6 +70,15 @@ bool usePartitions= 0; //If you use partitions enable this to get partition numb
 int ArmStateRefresh = 0 ; //will send arm state every 30 seconds dont use smaller then 30, 0 to disable;
 
 bool TRACE = 0;
+
+// Panel serial debugging, off by default. When 1:
+// - every 37-byte frame from the panel is published as hex to <Hostname>/status/raw
+//   (labels: "quick" = reply to a command, "loop" = unsolicited frame, "quick-timeout" = no reply)
+// - "baud=<rate>" on the in topic changes the panel serial speed until the next restart
+// Build with it on: PLATFORMIO_BUILD_FLAGS="-DPANEL_DEBUG=1" pio run
+#ifndef PANEL_DEBUG
+#define PANEL_DEBUG 0
+#endif
 bool OTAUpdate = 1;
 
 

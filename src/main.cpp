@@ -107,6 +107,23 @@ void trc(String msg){
   }
 }
 
+#if PANEL_DEBUG
+// Publish the last 37-byte frame from the panel as hex to <Hostname>/status/raw
+void publishRawInData(const char* label){
+  char buf[160];
+  int n = snprintf(buf, sizeof(buf), "%s:", label);
+  for (int i = 0; i < MessageLength && n < (int)sizeof(buf) - 4; i++)
+  {
+    n += snprintf(buf + n, sizeof(buf) - n, " %02X", (uint8_t)inData[i]);
+  }
+  char rawTopic[64];
+  snprintf(rawTopic, sizeof(rawTopic), "%s/status/raw", Hostname);
+  client.publish(rawTopic, buf, false);
+}
+#else
+inline void publishRawInData(const char* label) {}
+#endif
+
 void traceInData(){
   if (TRACE && (inData[0] & 0xF0) != 0xE0)
   {
@@ -265,6 +282,7 @@ bool readSerialQuick(byte expectedReply){
     inData[pindex]=0x00; // Make it print-friendly
     trc("readSerialQuick data is");
     traceInData();
+    publishRawInData("quick");
 
     byte frameType = inData[0] & 0xF0;
     if (frameType == 0xE0)
@@ -287,6 +305,11 @@ bool readSerialQuick(byte expectedReply){
 
   trc("readSerialQuick timed out");
   memset(inData,0,sizeof(inData));
+#if PANEL_DEBUG
+  char label[40];
+  snprintf(label, sizeof(label), "quick-timeout(%d bytes pending)", ParadoxSerial.available());
+  publishRawInData(label);
+#endif
   return false;
 }
 
@@ -585,6 +608,7 @@ void readSerial(){
 
     } 
     inData[pindex]=0x00; // Make it print-friendly
+    publishRawInData("loop");
 
     if ((inData[0] & 0xF0) == 0xE0)
     { 
@@ -748,6 +772,24 @@ void callback(char* topic, byte* payload, unsigned int length) {
       Debug.println("SendEventDescriptions is OFF");
       
     }
+#if PANEL_DEBUG
+    else if (progEvent.startsWith("baud="))
+    {
+      // Change the panel serial speed at runtime (not saved across restarts)
+      long baud = progEvent.substring(5).toInt();
+      if (baud >= 1200 && baud <= 115200)
+      {
+        ParadoxSerial.updateBaudRate(baud);
+        PanelConnected = false;
+        serial_flush_buffer();
+        sendMQTT(root_topicStatus, "{\"status\":\"Panel baud set to " + String(baud) + "\"}", false);
+      }
+      else
+      {
+        sendMQTT(root_topicStatus, "{\"status\":\"Invalid baud\"}", false);
+      }
+    }
+#endif
     
     else 
     {
