@@ -4,6 +4,7 @@
 #include <ParadoxFrame.h>
 #include <ParadoxStatus.h>
 #include <ParadoxText.h>
+#include <ParadoxZones.h>
 #include <string.h>
 #include <unity.h>
 
@@ -166,6 +167,7 @@ static void test_command_names_and_subcommands() {
   TEST_ASSERT_EQUAL_HEX8(kCmdPanelStatus, commandFromName("PanelStatus"));
   TEST_ASSERT_EQUAL_HEX8(kCmdSetDate, commandFromName("setdate"));
   TEST_ASSERT_EQUAL_HEX8(kCmdArmState, commandFromName("armstate"));
+  TEST_ASSERT_EQUAL_HEX8(kCmdReadZones, commandFromName("ReadZones"));
   TEST_ASSERT_EQUAL_HEX8(kCmdNone, commandFromName("arming"));
   TEST_ASSERT_EQUAL_HEX8(kCmdNone, commandFromName(""));
 
@@ -240,6 +242,34 @@ static void test_status_blocks() {
   TEST_ASSERT_FALSE(p[1].zoneBypassed);
 }
 
+static void test_zone_definitions() {
+  TEST_ASSERT_EQUAL(3, kZoneDefinitionReads);
+  TEST_ASSERT_EQUAL_HEX16(0x0730, zoneDefinitionReadAddress(0));
+  TEST_ASSERT_EQUAL_HEX16(0x0750, zoneDefinitionReadAddress(1));
+  TEST_ASSERT_EQUAL_HEX16(0x0770, zoneDefinitionReadAddress(2));
+
+  uint8_t data[kZoneDefinitionReads * kMemoryReadSize] = {0};
+  const uint8_t zone1[] = {1, 0, 0x40};               // delay 1, bypassable
+  const uint8_t zone2[] = {kZoneInstantFire, 0, 0};
+  memcpy(data, zone1, 3);
+  memcpy(data + 3, zone2, 3);
+  data[31 * 3] = 8;  // zone 32: instant
+  data[31 * 3 + 1] = 1;
+  ZoneDefinition defs[kZoneCount];
+  parseZoneDefinitions(data, defs);
+  TEST_ASSERT_EQUAL(1, defs[0].type);
+  TEST_ASSERT_EQUAL_HEX8(0x40, defs[0].options);
+  TEST_ASSERT_EQUAL(kZoneInstantFire, defs[1].type);
+  TEST_ASSERT_EQUAL(kZoneDisabled, defs[2].type);
+  TEST_ASSERT_EQUAL(8, defs[31].type);
+  TEST_ASSERT_EQUAL(1, defs[31].partition);
+
+  TEST_ASSERT_EQUAL_STRING("smoke", zoneDeviceClass(kZoneDelayedFire));
+  TEST_ASSERT_EQUAL_STRING("moisture", zoneDeviceClass(kZoneWater24h));
+  TEST_ASSERT_NULL(zoneDeviceClass(1));
+  TEST_ASSERT_NULL(zoneDeviceClass(8));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_start_frame);
@@ -254,5 +284,6 @@ int main() {
   RUN_TEST(test_command_names_and_subcommands);
   RUN_TEST(test_command_json);
   RUN_TEST(test_status_blocks);
+  RUN_TEST(test_zone_definitions);
   return UNITY_END();
 }

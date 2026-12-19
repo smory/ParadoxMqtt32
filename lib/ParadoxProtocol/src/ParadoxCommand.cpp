@@ -29,7 +29,7 @@ uint8_t commandFromName(const char* name) {
       {"disarm", kCmdDisarm},      {"3", kCmdDisarm},        {"bypass", kCmdBypass},
       {"10", kCmdBypass},          {"pgm_on", kCmdPgmOn},    {"pgmon", kCmdPgmOn},
       {"pgm_off", kCmdPgmOff},     {"pgmoff", kCmdPgmOff},   {"panelstatus", kCmdPanelStatus},
-      {"setdate", kCmdSetDate},    {"armstate", kCmdArmState},
+      {"setdate", kCmdSetDate},    {"armstate", kCmdArmState},   {"readzones", kCmdReadZones},
   };
   for (size_t i = 0; i < sizeof(kEntries) / sizeof(kEntries[0]); i++) {
     if (equalsIgnoreCase(name, kEntries[i].name)) {

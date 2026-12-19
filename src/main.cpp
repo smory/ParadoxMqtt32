@@ -4,6 +4,7 @@
 //   PanelCommands  login, status, control and set date requests
 //   PanelEvents    events from the panel, published on MQTT
 //   ArmState       arm state for Home Assistant and HomeKit
+//   Zones          which zones the panel uses (zone definitions, cached in /zones.json)
 //   CommandHandler messages on the in topic
 //   Mqtt           broker connection and publishing
 //   Network        Wi-Fi setup portal, saved settings, HTTP/SSDP/mDNS, OTA
@@ -19,6 +20,7 @@
 #include "Network.h"
 #include "PanelEvents.h"
 #include "PanelLink.h"
+#include "Zones.h"
 
 bool TRACE = 0;
 bool OTAUpdate = 1;
@@ -49,6 +51,7 @@ void setup() {
 
   trc(F("Running MountFs"));
   mountfs();
+  loadZoneDefinitions();
 
   setup_wifi();
   StartSSDP();

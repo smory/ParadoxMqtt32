@@ -21,6 +21,11 @@ void closePanelSession();
 // The session ended (log-off event, or the serial speed changed).
 void panelSessionClosed();
 
+// Read 32 bytes of panel memory (EEPROM, or RAM from paradox::kRamStatusBase) and wait for the reply.
+// Reading changes nothing, so when no reply comes it is asked once more. ReplyOk: the reply is in inData,
+// its data in bytes 4-35.
+PanelReply readMemory(uint16_t address);
+
 // Read status block 0 / 1 and publish it (status/PanelStatus0 and status/ZoneStatus; status/N/PanelStatus1
 // and the arm state).
 void PanelStatus0();

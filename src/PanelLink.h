@@ -29,11 +29,11 @@ void writePanelFrame(const byte* frame);
 // Wait for the panel's reply to a command whose reply starts with expectedReply (high nibble).
 // The panel can send events (0xEx frames) before the reply, for example the software log-on
 // event right after login. Those are handled as normal events and the wait goes on.
-// With expectedByte3 >= 0, a reply counts only if its byte 3 matches (the status block number),
-// so a late reply to an earlier request isn't taken for this one.
+// With expectedByte3 / expectedByte2 >= 0, a reply counts only if its byte 3 / byte 2 matches (the memory
+// address of a status or memory read), so a late reply to an earlier request isn't taken for this one.
 // ReplyOk: the reply is in inData. ReplyError: the panel answered with an error (0x7x, kept in inData).
 // ReplyTimeout: nothing within timeoutMs (inData cleared), so a silent panel cannot hang the main loop.
-PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expectedByte3 = -1);
+PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expectedByte3 = -1, int expectedByte2 = -1);
 
 // Wait 1 s, then drop everything the panel has sent and restart frame reading.
 void serial_flush_buffer();

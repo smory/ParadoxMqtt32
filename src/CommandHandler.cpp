@@ -7,6 +7,7 @@
 #include "Mqtt.h"
 #include "PanelCommands.h"
 #include "PanelLink.h"
+#include "Zones.h"
 
 static bool RunningCommand = false;
 
@@ -136,6 +137,10 @@ static void runPanelCommand(const paradox::Command& data){
     trc(F("Command Setdate"));
     panelSetDate();
   }
+  else if (data.command == paradox::kCmdReadZones)
+  {
+    trc(F("Command readzones"));  // read below
+  }
   else if (data.command != paradox::kCmdNone)
   {
     trc(F("Running Command"));
@@ -168,6 +173,9 @@ static void runPanelCommand(const paradox::Command& data){
     trc(F("Bad Command "));
     sendMQTT(root_topicStatus, "{\"status\":\"Bad Command\" }", false);
   }
+
+  // After the command, so it isn't delayed: the zone definitions, once per boot or on readzones
+  readZoneDefinitionsIfNeeded(data.command == paradox::kCmdReadZones);
 }
 
 void callback(char* topic, byte* payload, unsigned int length) {

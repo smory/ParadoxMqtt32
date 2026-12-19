@@ -98,29 +98,35 @@ PanelReply doLogin(const paradox::UserCode& code){
   return loginReply;
 }
 
-// Ask the panel for status block 0 or 1 (RAM address 0x80) and wait for the matching reply.
-// Reading status changes nothing, so when no reply comes it is asked once more.
-// ReplyOk: the reply is in inData.
-static PanelReply requestStatusBlock(byte block){
+PanelReply readMemory(uint16_t address){
   byte data[MessageLength];
-  paradox::buildMemoryRead(data, paradox::kRamStatusBase + block);
+  paradox::buildMemoryRead(data, address);
 
   PanelReply reply = ReplyTimeout;
   for (int attempt = 1; attempt <= 2; attempt++)
   {
     if (attempt > 1)
     {
-      trc(F("No reply to status request, trying once more"));
-      publishRawBytes(block == 0 ? "retry status 0" : "retry status 1", NULL, 0);
+      trc(F("No reply to memory read, trying once more"));
+#if PANEL_DEBUG
+      char label[32];
+      snprintf(label, sizeof(label), "retry read %04X", address);
+      publishRawBytes(label, NULL, 0);
+#endif
     }
     writePanelFrame(data);
-    reply = readSerialQuick(0x50, PanelReplyTimeoutMs, block);
+    reply = readSerialQuick(0x50, PanelReplyTimeoutMs, address & 0xFF, address >> 8);
     if (reply != ReplyTimeout)
     {
       break;
     }
   }
   return reply;
+}
+
+// Status block 0 or 1 (RAM address 0x80): ReplyOk when the reply is in inData.
+static PanelReply requestStatusBlock(byte block){
+  return readMemory(paradox::kRamStatusBase + block);
 }
 
 void PanelStatus0(){

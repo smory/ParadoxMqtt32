@@ -121,7 +121,7 @@ void writePanelFrame(const byte* frame){
   publishRawBytes("sent", frame, 4);
 }
 
-PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expectedByte3){
+PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expectedByte3, int expectedByte2){
   unsigned long waitStart = millis();
   while (millis() - waitStart <= timeoutMs)
   {
@@ -142,7 +142,8 @@ PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expe
       answer_E0();
       continue;
     }
-    if (frameType == expectedReply && (expectedByte3 < 0 || inData[3] == expectedByte3))
+    if (frameType == expectedReply && (expectedByte3 < 0 || inData[3] == expectedByte3) &&
+        (expectedByte2 < 0 || inData[2] == expectedByte2))
     {
       return ReplyOk;
     }

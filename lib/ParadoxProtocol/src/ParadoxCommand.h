@@ -24,6 +24,7 @@ const uint8_t kCmdPgmOff = 0x33;
 const uint8_t kCmdSetDate = 0x30;
 const uint8_t kCmdPanelStatus = 0x50;
 const uint8_t kCmdArmState = 0x91;
+const uint8_t kCmdReadZones = 0x92;  // read the zone definitions again
 
 // Command byte for a command name, ignoring case ("arm", "disarm", "panelstatus" ...).
 // The HomeKit numbers "0"-"3" and "10" are accepted too. kCmdNone when unknown.
