@@ -1,0 +1,71 @@
+# AGENTS.md
+
+Instructions for AI agents working in this repo.
+
+## Local files (optional, never committed)
+
+Two files may exist in the repo root. Both are optional: either may be missing, and neither may ever be committed.
+
+- `LOCAL-SETUP.md`: the user's own installation: board, wiring, power, panel model and firmware, network addresses, how to flash
+  over the air, and where any test credentials live. Read it when a task needs those details (flashing, testing on the device, hardware questions).
+- `SESSION-NOTES.md`: notes on the work in progress: what is flashed, what was tested, findings and next steps. If it exists, read it
+  before starting and update it after meaningful work.
+
+If a file is missing, ask the user for the details you need instead of guessing.
+
+## Project
+
+ESP32 firmware (Arduino, PlatformIO) that talks to a Paradox alarm panel over its 9600 baud serial bus (37‑byte frames) and bridges
+it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt32`.
+
+- `src/main.cpp`: Wi‑Fi and the WiFiManager setup portal, MQTT, OTA, web server, the panel serial protocol and commands.
+- `src/main.h`: compile‑time config (`Hostname`, `TZ_INFO`, timing constants, `PanelRxBufferSize`, `PANEL_DEBUG`).
+- `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
+- `lib/Simple-Timer-Library-master`: vendored library.
+- `platformio.ini`: `espressif32@3.5.0` is pinned on purpose (newer cores break AsyncTCP‑esphome). Don't bump it.
+
+## Build and flash
+
+```sh
+pio run            # default firmware  -> .pio/build/esp32doit-devkit-v1/firmware.bin
+pio run -e debug   # PANEL_DEBUG=1     -> .pio/build/debug/firmware.bin (raw frames on <Hostname>/status/raw)
+```
+
+Flash over USB with `pio run -t upload --upload-port <port>`, or over Wi‑Fi with `espota.py` (pass `-I <this computer's IP>`, otherwise
+it reports "No response from device"). After an OTA update the board may take a few minutes to come back if its first Wi‑Fi join
+fails. There are no unit tests: check changes by building both envs and testing on the device.
+
+## Security and privacy
+
+- **Nothing that weakens the user's security goes into source files or the repo:** no alarm or user codes, passwords, IP or MAC
+  addresses, zone or room names, room layout, panel serial or IDs, or captured frames with such data. Keep these in the local files
+  above. Check diffs and commit messages for them before committing. Use placeholders in examples (`"password":"1234"`, `<broker-ip>`).
+- **Secrets are optional:** the user may keep an MQTT password and a test alarm code in local files (see `LOCAL-SETUP.md`) and may
+  delete them at any time. The alarm code belongs to a separate user created only for development, and the user may remove that alarm
+  user at any time. If a secret is missing, ask; don't look for another one.
+- Never read, print or log secrets. Pass them through the shell only (for example `-P "$PW"`, or a payload piped into `mosquitto_pub -s`).
+  Never subscribe to `<Hostname>/in`: it echoes the code. Never ask for or use the user's own alarm code.
+- The firmware must never expose a user code: debug output shows at most the first 4 bytes of a frame sent to the panel (the login
+  frame carries the code in bytes 14–16).
+
+## Working with the live panel
+
+- Read‑only commands (`panelstatus` 0 and 1) may be sent without asking.
+- Arm, disarm, bypass, PGM and `setdate` only when the user asks, and arming or disarming only while the user is at home.
+- Don't resend a control command automatically (bypass toggles). Don't retry a login after an error reply (keypad lockout).
+- Flashing the device changes a live alarm bridge: say what will be flashed before doing it.
+
+## Code conventions
+
+- All writes to the panel go through `writePanelFrame()` (it waits for a quiet line). Replies are read with `readSerialQuick()`, which
+  handles `Ex` event frames while it waits. `readFrame()` validates frames (checksum, resync).
+- Debug‑only code goes behind `#if PANEL_DEBUG`. The default build must behave the same apart from the extra output.
+- Keep timing values as named constants in `main.h`.
+- Each commit must build on its own (`pio run` and `pio run -e debug`). One logical change per commit, message in the imperative.
+
+## Git
+
+- `master` is the main branch; `develop` is the integration branch; feature branches merge into `develop`.
+- Do all new work in a feature branch (for example `fix/...`, `feature/...`), never directly on `develop` or `master`. If you are
+  already on a feature branch and the new work is unrelated to that feature, ask the user whether to create a new feature branch.
+- Commit or push only when the user asks. Never commit `LOCAL-SETUP.md` or `SESSION-NOTES.md`.
