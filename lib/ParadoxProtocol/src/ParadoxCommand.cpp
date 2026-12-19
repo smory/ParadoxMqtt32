@@ -61,6 +61,18 @@ UserCode parseUserCode(const char* password, bool sixDigitCode) {
   return code;
 }
 
+uint32_t codeFingerprint(const UserCode& code, uint32_t salt) {
+  // FNV-1a over the salt and the code bytes
+  uint32_t hash = 2166136261u;
+  uint8_t input[7] = {(uint8_t)(salt >> 24), (uint8_t)(salt >> 16), (uint8_t)(salt >> 8), (uint8_t)salt,
+                      code.bytes[0], code.bytes[1], code.bytes[2]};
+  for (size_t i = 0; i < sizeof(input); i++) {
+    hash ^= input[i];
+    hash *= 16777619u;
+  }
+  return hash;
+}
+
 uint8_t parseSubcommand(const char* text) {
   char buf[4] = {0, 0, 0, 0};
   strncpy(buf, text, 3);

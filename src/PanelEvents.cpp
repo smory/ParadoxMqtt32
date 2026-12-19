@@ -119,7 +119,7 @@ void answer_E0(){
   processMessage(inData[7], inData[8], inData[9], zlabel, dateOfEvent);
   if (inData[7] == 48 && inData[8] == 3)
   {
-    PanelConnected = false;
+    panelSessionClosed();
     trc(F("Recieved PanelConnected = false"));
   }
   else if (inData[7] == 48 && inData[8] == 2)

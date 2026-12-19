@@ -60,6 +60,24 @@ static void test_control_and_setdate_frames() {
   TEST_ASSERT_EQUAL_HEX8(0xB3, f[36]);
 }
 
+static void test_close_connection_frame() {
+  uint8_t f[kFrameLength];
+  buildCloseConnection(f);
+  TEST_ASSERT_EQUAL_HEX8(0x70, f[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x00, f[2]);
+  TEST_ASSERT_EQUAL_HEX8(0x05, f[32]);
+  TEST_ASSERT_EQUAL_HEX8(0x05, f[33]);
+  TEST_ASSERT_EQUAL_HEX8(0x7A, f[36]);
+}
+
+static void test_code_fingerprint() {
+  UserCode a = parseUserCode("1234", false);
+  UserCode b = parseUserCode("1235", false);
+  TEST_ASSERT_EQUAL_UINT32(codeFingerprint(a, 42), codeFingerprint(a, 42));
+  TEST_ASSERT_NOT_EQUAL(codeFingerprint(a, 42), codeFingerprint(b, 42));
+  TEST_ASSERT_NOT_EQUAL(codeFingerprint(a, 42), codeFingerprint(a, 43));
+}
+
 static void test_login_frame() {
   uint8_t reply[kFrameLength];
   const uint8_t head[] = {0x00, 0, 0, 0, 0x41, 0x04, 0x92, 0x04, 0x12, 0x34};
@@ -227,6 +245,8 @@ int main() {
   RUN_TEST(test_start_frame);
   RUN_TEST(test_memory_read_frames);
   RUN_TEST(test_control_and_setdate_frames);
+  RUN_TEST(test_close_connection_frame);
+  RUN_TEST(test_code_fingerprint);
   RUN_TEST(test_login_frame);
   RUN_TEST(test_frame_validation);
   RUN_TEST(test_label_to_utf8);

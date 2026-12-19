@@ -5,15 +5,63 @@
 #include "ArmState.h"
 #include "Log.h"
 #include "Mqtt.h"
+#include "PanelEvents.h"
 #include "PanelLink.h"
 
 bool PanelConnected = false;
+
+// The code that opened the session, as a salted fingerprint: the code itself isn't kept.
+static bool sessionCodeKnown = false;
+static uint32_t sessionCodeSalt = 0;
+static uint32_t sessionCodeFingerprint = 0;
+
+static void rememberSessionCode(const paradox::UserCode& code){
+  sessionCodeSalt = esp_random();
+  sessionCodeFingerprint = paradox::codeFingerprint(code, sessionCodeSalt);
+  sessionCodeKnown = true;
+}
+
+bool sessionOpenWithCode(const paradox::UserCode& code){
+  return PanelConnected && sessionCodeKnown &&
+         paradox::codeFingerprint(code, sessionCodeSalt) == sessionCodeFingerprint;
+}
+
+void panelSessionClosed(){
+  PanelConnected = false;
+  sessionCodeKnown = false;
+  sessionCodeFingerprint = 0;
+}
+
+void closePanelSession(){
+  byte data[MessageLength];
+  paradox::buildCloseConnection(data);
+  trc(F("Closing the panel session"));
+  writePanelFrame(data);
+
+  // The panel doesn't answer, it logs the session off (event 48/3, which calls panelSessionClosed()).
+  // Wait for that, so a late log-off event can't end the next session.
+  unsigned long start = millis();
+  while (PanelConnected && millis() - start < PanelReplyTimeoutMs)
+  {
+    if (readFrame())
+    {
+      publishRawInData("close");
+      if ((inData[0] & 0xF0) == 0xE0)
+      {
+        answer_E0();
+      }
+    }
+    yield();
+  }
+  panelSessionClosed();
+}
 
 PanelReply doLogin(const paradox::UserCode& code){
   byte data[MessageLength];
   byte data1[MessageLength];
 
   trc(F("Running doLogin Function"));
+  sessionCodeKnown = false;
   paradox::buildStartCommunication(data);
   trc(F("sending command 0x5f to panel"));
 
@@ -38,6 +86,7 @@ PanelReply doLogin(const paradox::UserCode& code){
   if (loginReply == ReplyOk)
   {
     PanelConnected = true;
+    rememberSessionCode(code);
     trc(F("Panel login success"));
   }
   else

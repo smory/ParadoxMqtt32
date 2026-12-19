@@ -36,6 +36,9 @@ UserCode parseUserCode(const char* password, bool sixDigitCode);
 // Subcommand as a number: up to 3 characters, decimal, or hex/octal with a 0x/0 prefix.
 uint8_t parseSubcommand(const char* text);
 
+// Fingerprint of a code, salted, to compare codes later without keeping the code itself.
+uint32_t codeFingerprint(const UserCode& code, uint32_t salt);
+
 struct Command {
   UserCode code;
   uint8_t command;     // kCmd... value

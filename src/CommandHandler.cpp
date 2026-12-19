@@ -69,7 +69,7 @@ static void handleSetting(String progEvent){
     if (baud >= 1200 && baud <= 115200)
     {
       ParadoxSerial.updateBaudRate(baud);
-      PanelConnected = false;
+      panelSessionClosed();
       serial_flush_buffer();
       sendMQTT(root_topicStatus, "{\"status\":\"Panel baud set to " + String(baud) + "\"}", false);
     }
@@ -87,6 +87,14 @@ static void handleSetting(String progEvent){
 
 // A JSON command: log in if needed, then run it.
 static void runPanelCommand(const paradox::Command& data){
+  // The panel checks the code only at login. A command whose code didn't open the session (or a session
+  // the bridge didn't open) ends the session, and the login below lets the panel check the new code.
+  if (PanelConnected && !sessionOpenWithCode(data.code))
+  {
+    trc(F("Code doesn't match the session, logging in again"));
+    closePanelSession();
+  }
+
   if (!PanelConnected)
   {
     trc(F("Panel not logged in"));

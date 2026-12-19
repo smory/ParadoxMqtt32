@@ -36,6 +36,8 @@ void buildLogin(uint8_t* frame, const uint8_t* startReply, const UserCode& code,
 void buildMemoryRead(uint8_t* frame, uint16_t address);
 void buildControl(uint8_t* frame, uint8_t command, uint8_t subcommand);
 void buildSetDate(uint8_t* frame, int year, int month, int day, int hour, int minute);
+// Ends the PC session ("panel will disconnect", byte 32). The panel doesn't answer; it logs the session off.
+void buildCloseConnection(uint8_t* frame);
 
 }  // namespace paradox
 
