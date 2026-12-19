@@ -10,9 +10,9 @@
 // Subscribe to Home Assistant's status topic and announce everything (call when MQTT connects).
 void startDiscovery();
 
-// Publish the retained config messages. With clearDisabledZones, zones that aren't in use get an empty config,
-// which removes them from Home Assistant (after the zone definitions changed).
-void publishDiscovery(bool clearDisabledZones);
+// Publish the retained config messages. Zones that aren't in use get an empty config, which removes them from
+// Home Assistant (and is ignored for zones it doesn't know).
+void publishDiscovery();
 
 // Handle a message on Home Assistant's status topic: announce again when Home Assistant comes online.
 // Returns false for other topics.

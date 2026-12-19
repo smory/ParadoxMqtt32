@@ -126,7 +126,7 @@ void readZoneDefinitionsIfNeeded(bool force){
   if (changed)
   {
     saveZoneDefinitions();
-    publishDiscovery(true);
+    publishDiscovery();
   }
   sendMQTT(root_topicStatus, "{\"status\":\"Zone definitions read\",\"zones\":" + String(enabledZoneCount()) + "}", false);
 }

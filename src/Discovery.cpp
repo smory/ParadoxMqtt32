@@ -55,7 +55,7 @@ static void publishConfig(const char* component, const char* objectId, const cha
   }
 }
 
-void publishDiscovery(bool clearDisabledZones){
+void publishDiscovery(){
   if (!UseHassDiscovery || !Hassio || !client.connected())
   {
     return;
@@ -111,11 +111,10 @@ void publishDiscovery(bool clearDisabledZones){
     hassZoneTopic(attributesTopic, sizeof(attributesTopic), partition, zone, "/attributes");
     if (def.type == paradox::kZoneDisabled)
     {
-      if (clearDisabledZones)
-      {
-        publishConfig("binary_sensor", objectId, "");
-        client.publish(attributesTopic, "", true);  // drop a retained label too
-      }
+      // Every time, not only when the definitions change: a clear skipped while MQTT was down would
+      // otherwise never be sent, because the cache already matches the panel.
+      publishConfig("binary_sensor", objectId, "");
+      client.publish(attributesTopic, "", true);  // drop a retained label too
       continue;
     }
     hassZoneTopic(stateTopic, sizeof(stateTopic), partition, zone, "");
@@ -134,7 +133,7 @@ void startDiscovery(){
   }
   snprintf(statusTopic, sizeof(statusTopic), "%s/status", HassDiscoveryPrefix);
   client.subscribe(statusTopic);
-  publishDiscovery(false);
+  publishDiscovery();
 }
 
 bool handleDiscoveryMessage(const char* topic, const byte* payload, unsigned int length){
@@ -144,7 +143,7 @@ bool handleDiscoveryMessage(const char* topic, const byte* payload, unsigned int
   }
   if (length == 6 && memcmp(payload, "online", 6) == 0)
   {
-    publishDiscovery(false);
+    publishDiscovery();
   }
   return true;
 }

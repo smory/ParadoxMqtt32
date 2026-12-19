@@ -183,7 +183,7 @@ static void runPanelCommand(const paradox::Command& data){
   readZoneDefinitionsIfNeeded(data.command == paradox::kCmdReadZones);
   if (takePanelInfoChanged())
   {
-    publishDiscovery(false);
+    publishDiscovery();
   }
 }
 
