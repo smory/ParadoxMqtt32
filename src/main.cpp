@@ -21,7 +21,6 @@ bool JsonParseError=false;
 bool initState=false;
  
 char inData[38]; // Allocate some space for the string
-byte pindex = 0; // Index into array; where to store the character
 
 long lastReconnectAttempt = 0;
 
@@ -258,6 +257,77 @@ void StartSSDP(){
   
 }
 
+// Frame reader with checksum check and resync.
+// Bytes from the panel go into a 37-byte window. When the window holds a valid frame it is copied
+// to inData. When it doesn't (line noise, or a lost byte that put the reader out of step), the
+// oldest byte is dropped and the next byte is read, so the reader lines up with the next real frame
+// without losing any of that frame's bytes.
+byte frameBuf[MessageLength];
+int frameLen = 0;
+int frameDroppedBytes = 0;
+
+// Byte 36 is the low byte of the sum of bytes 0-35. A frame of all zeros also passes that check,
+// so it is rejected, and so is a frame type the panel doesn't send.
+bool isValidFrame(const byte* frame){
+  byte sum = 0;
+  bool allZero = true;
+  for (int i = 0; i < MessageLength - 1; i++)
+  {
+    sum += frame[i];
+    if (frame[i] != 0) allZero = false;
+  }
+  if (allZero || sum != frame[MessageLength - 1])
+  {
+    return false;
+  }
+  switch (frame[0] & 0xF0)
+  {
+    case 0x00: // reply to 0x5F (start communication)
+    case 0x10: // login reply
+    case 0x30: // set date reply
+    case 0x40: // control (arm, disarm, bypass, PGM) reply
+    case 0x50: // panel status reply
+    case 0x70: // error reply
+    case 0xE0: // event
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Read the bytes that are waiting. Returns true when a valid frame is in inData.
+bool readFrame(){
+  while (ParadoxSerial.available() > 0)
+  {
+    if (frameLen == MessageLength)
+    {
+      memmove(frameBuf, frameBuf + 1, MessageLength - 1);
+      frameLen--;
+      frameDroppedBytes++;
+    }
+    frameBuf[frameLen++] = ParadoxSerial.read();
+
+    if (frameLen == MessageLength && isValidFrame(frameBuf))
+    {
+      memcpy(inData, frameBuf, MessageLength);
+      inData[MessageLength] = 0x00; // Make it print-friendly
+      frameLen = 0;
+      if (frameDroppedBytes > 0)
+      {
+        trc("Panel serial resynced, dropped bytes: " + String(frameDroppedBytes));
+#if PANEL_DEBUG
+        char label[32];
+        snprintf(label, sizeof(label), "resync(%d dropped)", frameDroppedBytes);
+        publishRawInData(label);
+#endif
+        frameDroppedBytes = 0;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 // Wait for the panel's reply to a command whose reply starts with expectedReply (high nibble).
 // The panel can send events (0xEx frames) before the reply, for example the software log-on
 // event right after login. Those are handled as normal events and the wait goes on.
@@ -267,19 +337,12 @@ bool readSerialQuick(byte expectedReply){
   unsigned long waitStart = millis();
   while (millis() - waitStart <= 3000)
   {
-    if (ParadoxSerial.available() < MessageLength)
+    if (!readFrame())
     {
       yield();
       continue;
     }
 
-    memset(inData,0,sizeof(inData));
-    trc("Reading readSerialQuick");
-    for (pindex = 0; pindex < MessageLength; pindex++) // Paradox packet is 37 bytes
-    {
-      inData[pindex] = ParadoxSerial.read();
-    }
-    inData[pindex]=0x00; // Make it print-friendly
     trc("readSerialQuick data is");
     traceInData();
     publishRawInData("quick");
@@ -307,7 +370,7 @@ bool readSerialQuick(byte expectedReply){
   memset(inData,0,sizeof(inData));
 #if PANEL_DEBUG
   char label[40];
-  snprintf(label, sizeof(label), "quick-timeout(%d bytes pending)", ParadoxSerial.available());
+  snprintf(label, sizeof(label), "quick-timeout(%d bytes pending)", ParadoxSerial.available() + frameLen);
   publishRawInData(label);
 #endif
   return false;
@@ -596,18 +659,11 @@ void sendCharMQTT(char* topic, char* data , bool retain){
 
 void readSerial(){
   
-    memset(inData,0,sizeof(inData));
-    trc("Reading main loop");
-    pindex=0;
-  
-    while(pindex < 37) // Paradox packet is 37 bytes 
+    if (!readFrame())
     {
-      int serialdata = ParadoxSerial.read();  
-
-      inData[pindex++]=serialdata;
-
-    } 
-    inData[pindex]=0x00; // Make it print-friendly
+      return;
+    }
+    trc("Reading main loop");
     publishRawInData("loop");
 
     if ((inData[0] & 0xF0) == 0xE0)
@@ -1460,6 +1516,8 @@ void serial_flush_buffer(){
   {
     trc("flushing........");
   }
+  frameLen = 0;
+  frameDroppedBytes = 0;
   trc("serial clean");
 }
 
@@ -1745,18 +1803,10 @@ void setup() {
 
 void loop() {
 
-  if (ParadoxSerial.available()>=MessageLength)
+  // readFrame() checks each frame and resyncs by itself, so no flush is needed here
+  if (ParadoxSerial.available() > 0)
   {
     readSerial();
-
-    // Resync only after reading a frame of unknown type. Checking a stale or cleared inData on
-    // every pass flushed the port (with a 1 s wait) over and over and dropped panel events.
-    if ( (inData[0] & 0xF0) != 0xE0 && (inData[0] & 0xF0) != 0x40 && (inData[0] & 0xF0) != 0x50 && (inData[0] & 0xF0) != 0x30 && (inData[0] & 0xF0) != 0x70)
-    {
-      trc(F("start serial_flush_buffer"));
-      memset(inData,0,sizeof(inData));
-      serial_flush_buffer();
-    }
   }
     if (OTAUpdate==1)
     {
