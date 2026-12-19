@@ -28,8 +28,8 @@ void panelSessionClosed();
 // its data in bytes 4-35.
 PanelReply readMemory(uint16_t address);
 
-// Read status block 0 / 1 and publish it (status/PanelStatus0 and status/ZoneStatus; status/N/PanelStatus1
-// and the arm state).
+// Read status block 0 / 1 and publish it (status/PanelStatus0 with troubles and voltages, and status/ZoneStatus;
+// status/N/PanelStatus1 and the arm state).
 void PanelStatus0();
 void PanelStatus1();
 

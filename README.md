@@ -26,6 +26,7 @@ After flashing the ESP board, connect to it's Wi-Fi (_paradox32CTL_ password: co
 | paradox32CTL/out    | All alarm event messages  |
 | paradox32CTL/status | The program messages      |
 | paradox32CTL/status/ACFailure| ACFailure if true there is a ACFailure|
+| paradox32CTL/status/PanelStatus0 | Reply to `panelstatus` 0: troubles, and voltages in volts: `InputVoltage` (from the transformer), `BatteryVoltage`, `DCVoltage` (AUX output). The raw levels are in `ACInputDCVoltageLevel`, `BatteryDCVoltage` and `PSUDCVoltage` (DC output) |
 | paradox32CTL/in     | Input topic               |
 
 ### HomeAssistant MQTT Topics

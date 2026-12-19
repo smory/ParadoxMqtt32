@@ -12,12 +12,25 @@ void parseStatusBlock0(const uint8_t* frame, SystemStatus& out) {
   out.acFailure = bit(frame[6], 1);
   out.batteryTrouble = bit(frame[6], 0);
   out.telephoneLine = bit(frame[8], 0);
-  out.acInputLevel = frame[15];
-  out.powerSupplyLevel = frame[16];
-  out.batteryLevel = frame[17];
+  out.inputLevel = frame[15];
+  out.batteryLevel = frame[16];
+  out.dcLevel = frame[17];
   for (int zone = 0; zone < kZoneCount; zone++) {
     out.zoneOpen[zone] = bit(frame[19 + zone / 8], zone % 8);
   }
+}
+
+// Round to the nearest tenth of a volt
+static int tenths(double volts) {
+  return (int)(volts * 10 + 0.5);
+}
+
+int inputVoltageTenths(uint8_t raw) {
+  return tenths(raw * (20.3 - 1.4) / 255.0 + 1.4);
+}
+
+int dcVoltageTenths(uint8_t raw) {
+  return tenths(raw * 22.8 / 255.0);
 }
 
 void parseStatusBlock1(const uint8_t* frame, PartitionStatus out[2]) {

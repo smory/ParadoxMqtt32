@@ -209,9 +209,9 @@ static void test_status_blocks() {
   TEST_ASSERT_TRUE(s.acFailure);
   TEST_ASSERT_TRUE(s.batteryTrouble);
   TEST_ASSERT_TRUE(s.telephoneLine);
-  TEST_ASSERT_EQUAL(207, s.acInputLevel);
-  TEST_ASSERT_EQUAL(152, s.powerSupplyLevel);
-  TEST_ASSERT_EQUAL(148, s.batteryLevel);
+  TEST_ASSERT_EQUAL(207, s.inputLevel);
+  TEST_ASSERT_EQUAL(152, s.batteryLevel);
+  TEST_ASSERT_EQUAL(148, s.dcLevel);
   TEST_ASSERT_FALSE(s.zoneOpen[0]);
   TEST_ASSERT_TRUE(s.zoneOpen[2]);   // zone 3
   TEST_ASSERT_TRUE(s.zoneOpen[31]);  // zone 32
@@ -230,6 +230,16 @@ static void test_status_blocks() {
   TEST_ASSERT_TRUE(p[1].sleep);
   TEST_ASSERT_FALSE(p[1].arm);
   TEST_ASSERT_FALSE(p[1].zoneBypassed);
+}
+
+static void test_voltages() {
+  TEST_ASSERT_EQUAL(167, inputVoltageTenths(207));  // 16.7 V
+  TEST_ASSERT_EQUAL(14, inputVoltageTenths(0));     // 1.4 V
+  TEST_ASSERT_EQUAL(203, inputVoltageTenths(255));  // 20.3 V
+  TEST_ASSERT_EQUAL(136, dcVoltageTenths(152));     // 13.6 V
+  TEST_ASSERT_EQUAL(132, dcVoltageTenths(148));     // 13.2 V
+  TEST_ASSERT_EQUAL(0, dcVoltageTenths(0));
+  TEST_ASSERT_EQUAL(228, dcVoltageTenths(255));     // 22.8 V
 }
 
 static void test_zone_definitions() {
@@ -273,6 +283,7 @@ int main() {
   RUN_TEST(test_command_names_and_subcommands);
   RUN_TEST(test_command_json);
   RUN_TEST(test_status_blocks);
+  RUN_TEST(test_voltages);
   RUN_TEST(test_zone_definitions);
   return UNITY_END();
 }

@@ -118,16 +118,21 @@ void PanelStatus0(){
   paradox::SystemStatus status;
   paradox::parseStatusBlock0((const uint8_t*)inData, status);
 
-  DynamicJsonDocument root(256);
+  DynamicJsonDocument root(512);
   root["Timer_Loss"] = String(status.timerLoss);
   root["PowerTrouble"] = String(status.powerTrouble);
   root["ACFailureTrouble"] = String(status.acFailure);
   root["TelephoneLineTrouble"] = String(status.telephoneLine);
-  root["PSUDCVoltage"] = String(status.powerSupplyLevel);
+  // Raw levels, kept for existing users: PSUDCVoltage is the DC (AUX) output, BatteryDCVoltage the battery.
+  root["PSUDCVoltage"] = String(status.dcLevel);
   root["BatteryDCVoltage"] = String(status.batteryLevel);
   root["BatteryTrouble"] = String(status.batteryTrouble);
-  root["ACInputDCVoltageLevel"] = String(status.acInputLevel);
-  char output[256];
+  root["ACInputDCVoltageLevel"] = String(status.inputLevel);
+  // The same in volts, as numbers with one decimal
+  root["InputVoltage"] = serialized(String(paradox::inputVoltageTenths(status.inputLevel) / 10.0, 1));
+  root["BatteryVoltage"] = serialized(String(paradox::dcVoltageTenths(status.batteryLevel) / 10.0, 1));
+  root["DCVoltage"] = serialized(String(paradox::dcVoltageTenths(status.dcLevel) / 10.0, 1));
+  char output[384];
   serializeJson(root, output);
   char topic[128];
   sprintf(topic, "%s/PanelStatus0", root_topicStatus);
