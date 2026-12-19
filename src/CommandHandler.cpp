@@ -131,7 +131,11 @@ static void runPanelCommand(const paradox::Command& data){
   else if (data.command != paradox::kCmdNone)
   {
     trc(F("Running Command"));
-    if (HomeKit)
+    // HomeKit target state, only for arm and disarm: for bypass and PGM the subcommand is a zone or
+    // output number, not a partition.
+    bool isArmCommand = data.command == paradox::kCmdStayArm || data.command == paradox::kCmdSleepArm ||
+                        data.command == paradox::kCmdFullArm || data.command == paradox::kCmdDisarm;
+    if (HomeKit && isArmCommand && data.subcommand < 2)
     {
       SecuritySystemCurrentStates ts = SecuritySystemCurrentStates::DISARMED;
       if (data.command == paradox::kCmdStayArm)
@@ -145,10 +149,6 @@ static void runPanelCommand(const paradox::Command& data){
       else if (data.command == paradox::kCmdFullArm)
       {
         ts = SecuritySystemCurrentStates::AWAY_ARM;
-      }
-      else if (data.command == paradox::kCmdDisarm)
-      {
-        ts = SecuritySystemCurrentStates::DISARMED;
       }
       homekitStatus[data.subcommand].TargetState = ts;
       sendHomeBridgeState(data.subcommand, SecuritySystemStates::SecuritySystemTargetState, ts);
