@@ -1,0 +1,7 @@
+{
+  "name": "ParadoxProtocol",
+  "version": "1.0.0",
+  "description": "Paradox Magellan/Spectra serial protocol: frames, status blocks, labels and commands. No Arduino dependencies, so it also builds on the computer for tests (pio test -e native).",
+  "frameworks": "*",
+  "platforms": "*"
+}

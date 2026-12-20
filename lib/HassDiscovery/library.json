@@ -1,0 +1,7 @@
+{
+  "name": "HassDiscovery",
+  "version": "1.0.0",
+  "description": "Home Assistant MQTT discovery payloads for the bridge. No Arduino dependencies apart from ArduinoJson, so it also builds on the computer for tests (pio test -e native).",
+  "frameworks": "*",
+  "platforms": "*"
+}

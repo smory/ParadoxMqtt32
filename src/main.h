@@ -1,61 +1,34 @@
+// Compile-time settings, shared by all source files.
 #ifndef main_h
 #define main_h
 
 #include <Arduino.h>
-#include <stdio.h>
-#include <ArduinoOTA.h>
 #include <ArduinoJson.h>
-#include <FS.h>   
-#include <SPIFFS.h>
-#include <esp_wifi.h>
-#include <WiFi.h>
-#include <WiFiClient.h>
-#include <WebServer.h>
-#include <WiFiUdp.h>
-#include <ESPmDNS.h>
-#include <DNSServer.h>
-#include "PubSubClient.h"
-#include "WiFiManager.h" 
-#include <HardwareSerial.h>
-#include <AsyncTCP.h>
-#include <ESP32SSDP.h>
-#include <ParadoxEvents.h>
-#include <WiFiMulti.h>
-#include <time.h>
-#include <SimpleTimer.h>
+#include <ParadoxCommand.h>
+#include <ParadoxFrame.h>
+#include <ParadoxStatus.h>
+#include <ParadoxText.h>
 
+// Bridge firmware version: the short git commit hash, set by scripts/git_version.py at build time
+#ifndef FIRMWARE_VERSION
+#define FIRMWARE_VERSION "unknown"
+#endif
+#define firmware FIRMWARE_VERSION
 
-
-
-
-
-#define firmware "PARADOX32_2021.02.10.16"
-
-
+// Defaults for the MQTT broker. The values saved from the setup portal (/config.json) replace them.
 #define mqtt_server       "192.168.2.230"
 #define mqtt_port         "1883"
 #define mqtt_user         ""
-#define mqtt_password     "" 
+#define mqtt_password     ""
 
 #define Hostname          "paradox32CTL" //not more than 15
-
 
 // Local time zone for the setdate command, as a POSIX TZ string, so daylight saving time is handled.
 // Central Europe: "CET-1CEST,M3.5.0,M10.5.0/3". UK: "GMT0BST,M3.5.0/1,M10.5.0". US Eastern: "EST5EDT,M3.2.0,M11.1.0".
 #define TZ_INFO "CET-1CEST,M3.5.0,M10.5.0/3"
-const char* ntpServer = "pool.ntp.org";
+const char* const ntpServer = "pool.ntp.org";
 
-
-#define Stay_Arm  0x01
-#define Stay_Arm2 0x02
-#define Sleep_Arm 0x03
-#define Full_Arm 0x04
-#define Disarm  0x05
-#define Bypass 0x10
-#define PGMon 0x32
-#define PGMoff 0x33
-
-#define MessageLength 37
+#define MessageLength paradox::kFrameLength
 
 // Receive buffer for the panel serial port. 1024 bytes hold about 1 s of panel data at 9600 baud
 // (960 bytes/s), so short Wi-Fi or MQTT stalls in the main loop don't drop panel bytes. Core default: 256.
@@ -67,25 +40,23 @@ const char* ntpServer = "pool.ntp.org";
 #define PanelQuietMaxWaitMs 500          // ...but send anyway after waiting this long
 #define PanelReplyTimeoutMs 1000         // reply to login or status (normally about 80 ms); one retry after that
 #define PanelControlReplyTimeoutMs 2000  // reply to arm, disarm, bypass, PGM or setdate; never retried
+// After a login the panel sends a "Software log on" event (about 115 ms after the login reply), but not when
+// its session was still open. Wait for it at most this long, so the next command doesn't collide with it.
+#define PanelLogOnEventTimeoutMs 500
 
 // Result of waiting for a reply from the panel
 enum PanelReply { ReplyOk, ReplyError, ReplyTimeout };
 
 #define LED LED_BUILTIN
 
+const bool USE6DigitCode = false;
 
-bool USE6DigitCode = false;
-//If esp is dev kit then set to 1 else 0
-bool ESPDEVKit = 1;
+const bool Hassio = 1;          // 1 enables 0 disables Hassio-Openhab support
+const bool HomeKit = 1;         // enables homekit topic
+const bool SendAllE0events = 1; // If you need all events set to 1 else 0
+const bool usePartitions = 0;   // If you use partitions enable this to get partition number in Hassio topic
 
-bool Hassio= 1; // 1 enables 0 disables Hassio-Openhab support
-bool HomeKit= 1 ;// enables homekit topic
-bool SendAllE0events =1 ;//If you need all events set to 1 else 0 
-bool usePartitions= 0; //If you use partitions enable this to get partition number in Hassio topic 
-
-int ArmStateRefresh = 0 ; //will send arm state every 30 seconds dont use smaller then 30, 0 to disable;
-
-bool TRACE = 0;
+const int ArmStateRefresh = 0;  // will send arm state every 30 seconds dont use smaller then 30, 0 to disable;
 
 // Panel serial debugging, off by default. When 1:
 // - every 37-byte frame from the panel is published as hex to <Hostname>/status/raw
@@ -95,23 +66,38 @@ bool TRACE = 0;
 #ifndef PANEL_DEBUG
 #define PANEL_DEBUG 0
 #endif
-bool OTAUpdate = 1;
 
-
-#define def_topicOut "out" 
+#define def_topicOut "out"
 #define def_topicStatus "status"
 #define def_topicIn "in"
 #define def_topicHassioArm "hassio/Arm"
 #define def_topicHassio "hassio"
 #define def_topicArmHomekit "HomeKit"
+// Who armed or disarmed, as JSON (not retained, so the user's name isn't stored on the broker):
+// {"text":"Disarmed by <user>","action":"disarmed","user":7,"label":"<user>","partition":0,"time":"..."}
+#define def_topicArmUser "hassio/ArmUser"
 
-#define USE_LITTLEFS    true
-#define _WIFIMGR_LOGLEVEL_    0
+// Home Assistant MQTT discovery (needs Hassio): the bridge announces the alarm panel and the zones in use, so
+// Home Assistant creates the entities by itself. The broker user needs write access to
+// <prefix>/+/<Hostname>/# and read access to <prefix>/status.
+const bool UseHassDiscovery = 1;
+#define HassDiscoveryPrefix "homeassistant"
 
-//If you need event decriptions set to 1 else 0 Can cause slow downs on heavy systems.
-//Can also be enabled by sending sendeventdescriptions=1 to in topic.
-//Enable it here if you want it enabled after a reboot
-bool SendEventDescriptions =1;
+// MQTT packet buffer (PubSubClient's default is 256 bytes, too small for discovery messages)
+#define MqttBufferSize 1536
+
+// Messages on the in topic that arrive while a command runs wait in a queue and run in order after it.
+// A command is about 60 bytes; longer messages and messages beyond a full queue are dropped with a status message.
+#define InQueueLength 4
+#define InMessageMaxLength 192
+
+// Settings that commands on the in topic can change at runtime (defined in main.cpp):
+// trace=1/0 (trace output on the USB serial port, default off), ota=1/0 (default on), and
+// sendeventdescriptions=1/0 (event descriptions in the out messages, default on; they can slow down
+// busy systems).
+extern bool TRACE;
+extern bool OTAUpdate;
+extern bool SendEventDescriptions;
 
 enum SecuritySystemCurrentStates
 {
@@ -122,25 +108,5 @@ enum SecuritySystemStates
 {
     SecuritySystemTargetState=0,SecuritySystemCurrentState=1
 };
-
-void serial_flush_buffer();
-void handleMqttKeepAlive();
-void sendMQTT(String topicNameSend, String dataStr,bool  retain);
-void sendCharMQTT(char* topic, char* data , bool retain);
-void subscribing(char* topicName);
-void readSerial();
-void answer_E0();
-boolean reconnect();
-struct inPayload Decodejson(char *Payload);
-PanelReply doLogin(inPayload _inpayload);
-void ControlPanel(inPayload data);
-void ArmState();
-void PanelStatus0();
-void PanelStatus1();
-String getpage();
-void panelSetDate();
-void sendHomeBridgeState(int _partition, SecuritySystemStates _SystemState, SecuritySystemCurrentStates _SystemCurrentState);
-
-
 
 #endif /*main_h*/

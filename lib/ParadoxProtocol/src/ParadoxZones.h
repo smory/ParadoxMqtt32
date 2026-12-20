@@ -1,0 +1,51 @@
+// Zone definitions from the panel's EEPROM (Magellan/Spectra layout from Paradox Alarm Interface):
+// 3 bytes per zone (type, partition, options) from address 0x0730, read 32 bytes at a time.
+// No labels: those are elsewhere in the EEPROM and aren't read.
+#ifndef PARADOX_ZONES_H
+#define PARADOX_ZONES_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ParadoxStatus.h"
+
+namespace paradox {
+
+const uint16_t kZoneDefinitionsAddress = 0x0730;
+const int kZoneDefinitionSize = 3;
+const int kMemoryReadSize = 32;  // data bytes in a memory read reply (frame bytes 4-35)
+const int kZoneDefinitionsBytes = kZoneCount * kZoneDefinitionSize;  // 96: three reads
+const int kZoneDefinitionReads = (kZoneDefinitionsBytes + kMemoryReadSize - 1) / kMemoryReadSize;
+
+// Zone types (first byte of a zone definition)
+const uint8_t kZoneDisabled = 0;
+const uint8_t kZoneInstantFire = 11;
+const uint8_t kZoneDelayedFire = 12;
+const uint8_t kZoneInstantFireSilent = 13;
+const uint8_t kZoneDelayedFireSilent = 14;
+const uint8_t kZoneHoldUp24h = 17;
+const uint8_t kZoneGas24h = 18;
+const uint8_t kZoneHeat24h = 19;
+const uint8_t kZoneWater24h = 20;
+const uint8_t kZoneFreeze24h = 21;
+const uint8_t kZonePanic24h = 22;
+
+struct ZoneDefinition {
+  uint8_t type;       // kZone... value; 0 = disabled
+  uint8_t partition;  // 1-based as the panel stores it (1 = partition 0 in events and topics)
+  uint8_t options;    // bit flags (auto shutdown, bypassable, RF supervision, alarm type ...)
+};
+
+// Address of memory read number index (0 .. kZoneDefinitionReads-1).
+uint16_t zoneDefinitionReadAddress(int index);
+
+// Parse the kZoneDefinitionsBytes bytes of zone definitions (the data of the reads, in order).
+void parseZoneDefinitions(const uint8_t* data, ZoneDefinition out[kZoneCount]);
+
+// Home Assistant binary_sensor device class for a zone type, or NULL when the type doesn't tell
+// (delay, instant and follow zones can be doors, windows or motion sensors).
+const char* zoneDeviceClass(uint8_t type);
+
+}  // namespace paradox
+
+#endif

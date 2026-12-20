@@ -1,0 +1,297 @@
+#include "CommandHandler.h"
+
+#include <esp_wifi.h>
+
+#include "ArmState.h"
+#include "Log.h"
+#include "Mqtt.h"
+#include "Discovery.h"
+#include "PanelCommands.h"
+#include "PanelInfo.h"
+#include "PanelLink.h"
+#include "Zones.h"
+
+static bool RunningCommand = false;
+
+// In-topic messages that arrived while a command ran: events published meanwhile call client.loop(),
+// which delivers them. They carry the user code, so a slot is wiped once its message is taken.
+struct QueuedMessage {
+  char payload[InMessageMaxLength + 1];
+  unsigned int length;
+};
+static QueuedMessage queuedMessages[InQueueLength];
+static int queueHead = 0;
+static int queueCount = 0;
+
+// Zone definitions and discovery, after a command that ran in a session opened with its code
+static bool followUpPending = false;
+static bool zoneReadRequested = false;
+
+static void queueMessage(const byte* payload, unsigned int length){
+  if (length > InMessageMaxLength)
+  {
+    trc(F("Command arrived while busy and is too long: dropped"));
+    sendMQTT(root_topicStatus, "{\"status\":\"Command too long, dropped\"}", false);
+    return;
+  }
+  if (queueCount == InQueueLength)
+  {
+    trc(F("Command arrived while busy and the queue is full: dropped"));
+    sendMQTT(root_topicStatus, "{\"status\":\"Bridge busy, command dropped\"}", false);
+    return;
+  }
+  QueuedMessage& slot = queuedMessages[(queueHead + queueCount) % InQueueLength];
+  memcpy(slot.payload, payload, length);
+  slot.length = length;
+  queueCount++;
+  trc(F("Command arrived while busy: queued"));
+}
+
+// Moves the oldest queued message to out (at least InMessageMaxLength + 1 bytes). False when none is queued.
+static bool takeQueuedMessage(char* out, unsigned int& length){
+  if (queueCount == 0)
+  {
+    return false;
+  }
+  QueuedMessage& slot = queuedMessages[queueHead];
+  memcpy(out, slot.payload, slot.length);
+  length = slot.length;
+  memset(&slot, 0, sizeof(slot));
+  queueHead = (queueHead + 1) % InQueueLength;
+  queueCount--;
+  return true;
+}
+
+// "name=value" settings. Returns after handling one.
+static void handleSetting(String progEvent){
+  progEvent.toLowerCase();
+
+  if (progEvent == "trace=1")
+  {
+    TRACE = 1;
+    Debug.println("Trace is ON");
+  }
+  else if (progEvent == "trace=0")
+  {
+    TRACE = 0;
+    Debug.println("Trace is OFF");
+  }
+  else if (progEvent == "ota=0")
+  {
+    OTAUpdate = 0;
+    Debug.println("OTA update is OFF");
+  }
+  else if (progEvent == "ota=1")
+  {
+    OTAUpdate = 1;
+    Debug.println("OTA update is ON");
+  }
+  else if (progEvent == "resetwifi=1")
+  {
+    Debug.println("Resetting WIFI Settings");
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT(); //load the flash-saved configs
+    esp_wifi_init(&cfg); //initiate and allocate wifi resources (does not matter if connection fails)
+    delay(2000); //wait a bit
+    if (esp_wifi_restore() != ESP_OK)
+    {
+      Debug.println("WiFi is not initialized by esp_wifi_init ");
+    }
+    else
+    {
+      Debug.println("WiFi Configurations Cleared!");
+    }
+    delay(1000);
+    ESP.restart();
+  }
+  else if (progEvent == "sendeventdescriptions=1")
+  {
+    SendEventDescriptions = 1;
+    Debug.println("SendEventDescriptions is ON");
+  }
+  else if (progEvent == "sendeventdescriptions=0")
+  {
+    SendEventDescriptions = 0;
+    Debug.println("SendEventDescriptions is OFF");
+  }
+#if PANEL_DEBUG
+  else if (progEvent.startsWith("baud="))
+  {
+    // Change the panel serial speed at runtime (not saved across restarts)
+    long baud = progEvent.substring(5).toInt();
+    if (baud >= 1200 && baud <= 115200)
+    {
+      ParadoxSerial.updateBaudRate(baud);
+      panelSessionClosed();
+      serial_flush_buffer();
+      sendMQTT(root_topicStatus, "{\"status\":\"Panel baud set to " + String(baud) + "\"}", false);
+    }
+    else
+    {
+      sendMQTT(root_topicStatus, "{\"status\":\"Invalid baud\"}", false);
+    }
+  }
+#endif
+  else
+  {
+    trc(F("error in ProgEvent payload "));
+  }
+}
+
+// A JSON command: log in if needed, then run it.
+static void runPanelCommand(const paradox::Command& data){
+  // The panel checks the code only at login. For a command whose code didn't open the session (or a
+  // session the bridge didn't open), log in again, so the panel checks the new code.
+  if (PanelConnected && !sessionOpenWithCode(data.code))
+  {
+    trc(F("Code doesn't match the session, logging in again"));
+    forgetPanelSession();
+  }
+
+  if (!PanelConnected)
+  {
+    trc(F("Panel not logged in"));
+    if (doLogin(data.code) == ReplyTimeout)
+    {
+      // Only when the panel didn't answer. A rejected code is never retried:
+      // repeated wrong codes can lock the keypad out.
+      trc(F("No reply to login, trying once more"));
+      publishRawBytes("retry login", NULL, 0);
+      doLogin(data.code);
+    }
+    trc(PanelConnected ? "Panel logged in" : "Panel login failed");
+  }
+
+  // Only a session this command's code opened: PanelConnected alone can be set by another module's
+  // log-on event while the login waits for its reply.
+  bool sessionOpen = sessionOpenWithCode(data.code);
+  followUpPending |= sessionOpen;
+
+  if (!sessionOpen)
+  {
+    trc(F("Problem connecting to panel"));
+    sendMQTT(root_topicStatus, "{\"status\":\"Problem connecting to panel\"}", false);
+  }
+  else if (data.command == paradox::kCmdPanelStatus)
+  {
+    trc(F("Running panel status command"));
+    if (data.subcommand == 0)
+    {
+      PanelStatus0();
+    }
+    if (data.subcommand == 1)
+    {
+      PanelStatus1();
+    }
+  }
+  else if (data.command == paradox::kCmdArmState)
+  {
+    trc(F("Running ArmState"));
+    sendArmStatus();
+  }
+  else if (data.command == paradox::kCmdSetDate)
+  {
+    trc(F("Command Setdate"));
+    panelSetDate();
+  }
+  else if (data.command == paradox::kCmdReadZones)
+  {
+    trc(F("Command readzones"));  // read in runFollowUp()
+    zoneReadRequested = true;
+  }
+  else if (data.command != paradox::kCmdNone)
+  {
+    trc(F("Running Command"));
+    // HomeKit target state, only for arm and disarm: for bypass and PGM the subcommand is a zone or
+    // output number, not a partition.
+    bool isArmCommand = data.command == paradox::kCmdStayArm || data.command == paradox::kCmdSleepArm ||
+                        data.command == paradox::kCmdFullArm || data.command == paradox::kCmdDisarm;
+    if (HomeKit && isArmCommand && data.subcommand < 2)
+    {
+      SecuritySystemCurrentStates ts = SecuritySystemCurrentStates::DISARMED;
+      if (data.command == paradox::kCmdStayArm)
+      {
+        ts = SecuritySystemCurrentStates::STAY_ARM;
+      }
+      else if (data.command == paradox::kCmdSleepArm)
+      {
+        ts = SecuritySystemCurrentStates::NIGHT_ARM;
+      }
+      else if (data.command == paradox::kCmdFullArm)
+      {
+        ts = SecuritySystemCurrentStates::AWAY_ARM;
+      }
+      homekitStatus[data.subcommand].TargetState = ts;
+      sendHomeBridgeState(data.subcommand, SecuritySystemStates::SecuritySystemTargetState, ts);
+    }
+    ControlPanel(data);
+  }
+  else
+  {
+    trc(F("Bad Command "));
+    sendMQTT(root_topicStatus, "{\"status\":\"Bad Command\" }", false);
+  }
+}
+
+// The zone definitions, once per boot or on readzones, and the panel model and firmware for Home Assistant
+// when they changed. Runs after the queued commands, so it doesn't delay them.
+static void runFollowUp(){
+  if (!followUpPending)
+  {
+    return;
+  }
+  followUpPending = false;
+  bool force = zoneReadRequested;
+  zoneReadRequested = false;
+  readZoneDefinitionsIfNeeded(force);
+  if (takePanelInfoChanged())
+  {
+    publishDiscovery();
+  }
+}
+
+// One in-topic message: a setting or a JSON command. payload has room for a terminating zero at [length].
+static void handleMessage(char* payload, unsigned int length){
+  payload[length] = '\0';
+
+  // Never trace the payload: commands carry the user code.
+  String progEvent = String(payload);
+  if (progEvent.indexOf("=") > 0)
+  {
+    handleSetting(progEvent);
+    return;
+  }
+
+  trc(F("parsing Recievied Json Data"));
+  paradox::Command data;
+  if (!paradox::parseCommandJson(payload, length, USE6DigitCode, data))
+  {
+    trc(F("Error parsing Json Command"));
+    return;
+  }
+  trc(F("Json Data is ok "));
+  runPanelCommand(data);
+}
+
+void handleInMessage(byte* payload, unsigned int length) {
+  if (RunningCommand)
+  {
+    queueMessage(payload, length);
+    return;
+  }
+  trc(F("Hey I got a callback "));
+  RunningCommand = true;
+  handleMessage((char *)payload, length);
+
+  char message[InMessageMaxLength + 1];
+  unsigned int messageLength;
+  do
+  {
+    while (takeQueuedMessage(message, messageLength))
+    {
+      handleMessage(message, messageLength);
+      memset(message, 0, sizeof(message));
+    }
+    runFollowUp();  // may deliver more messages
+  } while (queueCount > 0);
+  RunningCommand = false;
+}

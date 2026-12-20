@@ -1,0 +1,223 @@
+#include "PanelEvents.h"
+
+#include <ParadoxEvents.h>
+
+#include "ArmState.h"
+#include "Log.h"
+#include "Mqtt.h"
+#include "PanelCommands.h"
+#include "PanelLink.h"
+
+static void sendACFail(bool acfailure)
+{
+  DynamicJsonDocument json(64);
+  char doc[64];
+  json["ACfailure"] = acfailure;
+  char topic[128];
+  sprintf(topic, "%s/%s", root_topicStatus, "ACFailure");
+  serializeJson(json, doc);
+  sendCharMQTT(topic, doc, false);
+}
+
+// Hash of the label last published per zone (0 = none yet since boot), so a label goes out once per boot
+// and again only when it changes.
+static uint32_t publishedLabelHash[paradox::kZoneCount + 1];
+
+static uint32_t labelHash(const String& label){
+  uint32_t hash = 2166136261u;  // FNV-1a
+  for (unsigned int i = 0; i < label.length(); i++)
+  {
+    hash ^= (uint8_t)label[i];
+    hash *= 16777619u;
+  }
+  return hash == 0 ? 1 : hash;
+}
+
+// Publish a zone's label as its Home Assistant attributes, retained: {"label":"<zone label>"}
+static void sendZoneLabel(byte zone, byte partition, String label){
+  label.trim();
+  if (zone < 1 || zone > paradox::kZoneCount || label.length() == 0)
+  {
+    return;
+  }
+  uint32_t hash = labelHash(label);
+  if (publishedLabelHash[zone] == hash)
+  {
+    return;
+  }
+  char topic[96];
+  hassZoneTopic(topic, sizeof(topic), partition, zone, "/attributes");
+  DynamicJsonDocument json(128);
+  json["label"] = label;
+  char output[96];
+  serializeJson(json, output);
+  sendCharMQTT(topic, output, true);
+  publishedLabelHash[zone] = hash;
+}
+
+// Who armed or disarmed: events 29 and 31-33 carry the user number (sub-event) and the user's label;
+// special arming and disarming (30, 34) carry how it happened (auto-arming, keyswitch, software ...).
+static void sendArmUser(byte event, byte sub_event, byte partition, const String& label, const char* dtOFEvent){
+  const char* action = NULL;
+  const char* textPrefix = NULL;
+  bool withUser = true;
+  switch (event)
+  {
+    case 29: action = "armed"; textPrefix = "Armed by "; break;
+    case 31: action = "disarmed"; textPrefix = "Disarmed by "; break;
+    case 32: action = "disarmed after alarm"; textPrefix = "Disarmed after alarm by "; break;
+    case 33: action = "alarm cancelled"; textPrefix = "Alarm cancelled by "; break;
+    case 30: action = "armed"; textPrefix = "Armed: "; withUser = false; break;
+    case 34: action = "disarmed"; textPrefix = "Disarmed: "; withUser = false; break;
+    default: return;
+  }
+
+  DynamicJsonDocument json(384);
+  String who;
+  if (withUser)
+  {
+    who = label.length() > 0 ? label : "user " + String(sub_event);
+    json["user"] = sub_event;
+    json["label"] = label;
+  }
+  else
+  {
+    who = getSubEvent(event, sub_event);
+    if (who.length() == 0)
+    {
+      who = getEvent(event);
+    }
+  }
+  json["text"] = String(textPrefix) + who;
+  json["action"] = action;
+  json["partition"] = partition;
+  json["time"] = dtOFEvent;
+  char output[384];
+  serializeJson(json, output);
+  sendCharMQTT(root_topicArmUser, output, false);
+}
+
+static void processMessage(byte event, byte sub_event, byte partition, String dummy, char* dtOFEvent){
+  char ZoneTopic[128];
+  if ((event == 44 || event == 45) && sub_event == 1)
+  {
+    bool acfail = event == 44 ? true : false;
+    sendACFail(acfail);
+  }
+
+  // The arm state is kept for partitions 0 and 1 only; ignore it for any other partition byte.
+  bool armStateEvent = (Hassio || HomeKit) && partition < 2;
+
+  if (armStateEvent && (event == 2 || event == 6))
+  {
+    updateArmStatus(event, sub_event, partition);
+  }
+
+  // Don't send the arm event now, send it on the next message, because it might be updated to sleep or stay.
+  if (armStateEvent && (event != 2 and sub_event != 12))
+  {
+    if (homekitStatus[partition].sent != homekitStatus[partition].intArmStatus)
+    {
+      sendArmStatus();
+      homekitStatus[partition].sent = homekitStatus[partition].intArmStatus;
+    }
+  }
+
+  if (armStateEvent && (event == 29))
+  {
+    sendArmStatus();
+    homekitStatus[partition].sent = homekitStatus[partition].intArmStatus;
+  }
+
+  if ((Hassio) && (event == 1 || event == 0))
+  {
+    hassZoneTopic(ZoneTopic, sizeof(ZoneTopic), partition, sub_event, "");
+    String zonestatus = event == 1 ? "ON" : "OFF";
+    sendMQTT(ZoneTopic, zonestatus, true);
+    sendZoneLabel(sub_event, partition, dummy);
+  }
+
+  if ((HomeKit) && (event == 1 || event == 0))
+  {
+    char output[192];
+    DynamicJsonDocument homekitmsg(192);
+    homekitmsg["zone"] = sub_event;
+    dummy.trim();
+    homekitmsg["zoneName"] = String(dummy);
+    homekitmsg["partition"] = partition;
+    homekitmsg["state"] = event == 1 ? true : false;
+    serializeJson(homekitmsg, output);
+    sprintf(ZoneTopic, "%s/zone%d", root_topicArmHomekit, sub_event);
+    sendCharMQTT(ZoneTopic, output, false);
+  }
+
+  if (Hassio)
+  {
+    sendArmUser(event, sub_event, partition, dummy, dtOFEvent);
+  }
+
+  if (SendAllE0events)
+  {
+    char outputMQ[320];
+    DynamicJsonDocument root(384);
+    root["DTofEvent"] = dtOFEvent;
+    root["event"] = event;
+    root["sub_event"] = sub_event;
+    root["partition"] = partition;
+    if (SendEventDescriptions)
+    {
+      root["sub_eventD"] = getSubEvent(event, sub_event);
+      root["eventD"] = getEvent(event);
+    }
+    root["data"] = dummy;
+    serializeJson(root, outputMQ);
+    sendCharMQTT(root_topicOut, outputMQ, false);
+  }
+}
+
+// Convert a fixed-length panel label to a trimmed UTF-8 String (see ParadoxText.h).
+static String paradoxLabelToUtf8(const char* label, int length){
+  char text[paradox::kLabelUtf8Size];
+  paradox::labelToUtf8((const uint8_t*)label, length, text, sizeof(text));
+  return String(text);
+}
+
+void answer_E0(){
+  String zlabel = "";
+
+  if (inData[14] != 1)
+  {
+    zlabel = paradoxLabelToUtf8(&inData[15], 16);
+  }
+  char dateOfEvent[16];
+  sprintf(dateOfEvent, "%02d/%02d/%02d %02d:%02d", inData[2], inData[3], inData[4], inData[5], inData[6]);
+
+  processMessage(inData[7], inData[8], inData[9], zlabel, dateOfEvent);
+  if (inData[7] == 48 && inData[8] == 3)
+  {
+    panelSessionClosed();
+    trc(F("Recieved PanelConnected = false"));
+  }
+  else if (inData[7] == 48 && inData[8] == 2)
+  {
+    panelLogOnEventReceived();
+    trc(F("Recieved PanelConnected = true"));
+  }
+}
+
+void readSerial(){
+  if (!readFrame())
+  {
+    return;
+  }
+  trc("Reading main loop");
+  publishRawInData("loop");
+
+  if ((inData[0] & 0xF0) == 0xE0)
+  {
+    trc(F("start  answer_E0"));
+    answer_E0();
+  }
+
+  traceInData();
+}

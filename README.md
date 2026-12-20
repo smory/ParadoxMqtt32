@@ -1,78 +1,239 @@
 # ParadoxMqtt32
 
-This project uses an ESP32 to read the events of the serial bus on Paradox alarm systems and send them to an MQTT server
+ESP32 firmware that connects a Paradox Magellan/Spectra (MG/SP) alarm panel to an MQTT broker, typically the one of
+Home Assistant. It reads the panel's serial bus (9600 baud, 37-byte frames), publishes zone, arm and trouble events,
+and accepts commands: arm, disarm, bypass, PGM, panel status and setting the panel clock.
 
-## Making a connection
+Fork of [maragelis/ParadoxMqtt32](https://github.com/maragelis/ParadoxMqtt32). The upstream wiki explains the
+event groups and sub-groups.
 
-Connect the panel:
--Connect Alarm system serial to ESP32 using RX2/TX2 of ESP32<br>
+## Hardware
 
+- An ESP32 development board (built for the ESP32 DevKit V1).
+- The panel's serial connector (TX, RX, GND) to the ESP32's UART2: panel TX to **GPIO16 (RX2)**, panel RX to
+  **GPIO17 (TX2)**, and a common ground.
+- The panel's serial lines are 5 V and the ESP32 is 3.3 V, so use a **bidirectional level converter**: low side from
+  the ESP32's 3V3, high side from a real 5 V supply, all grounds shared. On some boards the `5V`/`VIN` pin doesn't
+  output 5 V unless USB is connected.
+- Power: for example a buck converter from the panel's AUX output (about 13.8 V) down to 5 V into the board's
+  `VIN`. Connect the ground to a pin labelled `GND` (not `CMD`, which is the flash bus).
 
-## Arduino IDE settings
+## Building and flashing
 
-Set the _Hassio_ flag to _1_ for Home assistant, and check out the wiki (Home Assistant in V2)
-        
-The 37 byte message is broken down into a json message with "Event Group" and "Sub-group", and one more dummy attribute which is the zone/partition label.
+The project uses [PlatformIO](https://platformio.org/).
 
-See the wiki for more info on Groups and Sub-groups
-
-After flashing the ESP board, connect to it's Wi-Fi (_paradox32CTL_ password: configParadox32), open the 192.168.4.1 IP address in your browser, input your Wi-Fi credentials and MQTT server address. That's all.  
-
-
-### MQTT Topics 
-
-| Topic              | Notes                     |
-|--------------------|---------------------------|
-| paradox32CTL/out    | All alarm event messages  |
-| paradox32CTL/status | The program messages      |
-| paradox32CTL/status/ACFailure| ACFailure if true there is a ACFailure|
-| paradox32CTL/in     | Input topic               |
-
-### HomeAssistant MQTT Topics
-
-| Topic                       | Notes                                                     |
-|-----------------------------|-----------------------------------------------------------|
-| paradox32CTL/hassio/y/zoneX | Where x is zone number from 1-32                          |
-| paradox32CTL/hassio/y/zoneX | Gives values ON/OFF                                       |
-| paradox32CTL/hassio/Arm/y   | Gives values: disarmed, armed_home, armed_away, triggered |
-    y is the partition always 0 in single partition systems
-
-
-### Sending commands
-
-The command payloads are in JSON. Template:
-```json
-{
- "password":"1234",
- "Command":"arm",
- "Subcommand":"0"
-}
+```sh
+pio run                                          # firmware -> .pio/build/esp32doit-devkit-v1/firmware.bin
+pio run -e debug                                 # with panel debugging (see Debugging)
+pio run -t upload --upload-port <serial port>    # first flash over USB
+pio test -e native                               # unit tests, on the computer
 ```
-The password is the user's 4/6 digit password.
-set USE6DigitCode true in main.h file
 
-A command can be any of the following:
-- arm
-- disarm
-- sleep
-- stay
-- bypass
-- armstate
-- panelstatus
-- setdate
-- PGM_ON
-- PGM_OFF
-	
-#### Subcommands depending on the main command
-	
-| Main Command     | Subcommand                     |
-|------------------|--------------------------------|
-| arm,sleep,disarm | 0-1 partition                  |
-| bypass           | 0-31 zone number -1   |
-| panelstatus      | '0' panel data                 |
-| panelstatus      | '1' Partition state & zone status|
+After the first flash, updates can go over Wi-Fi with ArduinoOTA (hostname `paradox32CTL`, port 3232), for example:
 
-### Release Logs
+```sh
+python3 ~/.platformio/packages/framework-arduinoespressif32/tools/espota.py \
+  -i <board IP> -I <this computer's IP> -p 3232 -f .pio/build/esp32doit-devkit-v1/firmware.bin
+```
+
+The firmware version is the short git commit hash of the build (with `-dirty` for uncommitted changes). The bridge
+reports it at start on the status topic (`{"firmware":"SYSTEM <version>"}`) and in Home Assistant.
+
+`platformio.ini` pins `espressif32@3.5.0` (Arduino core 1.0.6) on purpose: newer cores break a dependency.
+
+## Setup
+
+1. On its first start the board opens a Wi-Fi access point **paradox32CTL** (password `configParadox32`).
+2. Connect to it and open http://192.168.4.1. Choose your Wi-Fi and enter the MQTT broker address, port, user and
+   password. The board saves them and joins your Wi-Fi.
+3. The board connects to the broker and publishes `paradox32CTL/LWT` = `ON`.
+
+If the board can't join the Wi-Fi at start, it opens the access point for 180 s and then restarts. To change the
+settings later, send `resetwifi=1` to the in topic (or erase the flash).
+
+### Settings in `src/main.h`
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Hostname` | `paradox32CTL` | MQTT topic prefix, access point, mDNS and OTA name (at most 15 characters) |
+| `TZ_INFO` | Central Europe | Time zone for `setdate`, as a POSIX TZ string (examples in the file) |
+| `USE6DigitCode` | false | Use 6-digit user codes |
+| `Hassio` | 1 | Publish the Home Assistant topics (`hassio/...`) |
+| `UseHassDiscovery` | 1 | Home Assistant MQTT discovery (needs `Hassio`); `HassDiscoveryPrefix` if you changed Home Assistant's prefix |
+| `HomeKit` | 1 | Publish the HomeKit/Homebridge topics |
+| `SendAllE0events` | 1 | Publish every panel event on the out topic |
+| `usePartitions` | 0 | Put the partition in the zone topics and handle partition 1 |
+| `ArmStateRefresh` | 0 | Publish the arm state every N seconds (at least 30; 0 = off) |
+
+## MQTT topics
+
+All topics start with the hostname (`paradox32CTL`).
+
+### General
+
+| Topic | Retained | Content |
+|---|---|---|
+| `paradox32CTL/LWT` | yes | `ON` while the bridge is connected, `OFF` otherwise |
+| `paradox32CTL/out` | no | Every panel event: `{"DTofEvent":"26/12/19 13:36","event":1,"sub_event":3,"partition":0,"sub_eventD":"","eventD":"Zone open","data":"<zone label>"}` |
+| `paradox32CTL/in` | | Commands (see Commands) |
+| `paradox32CTL/status` | no | Bridge messages, for example `{"status":"System Ready"}`, `{"status":"Problem connecting to panel"}`, `{"status":"No reply to command"}`, `{"status":"Panel rejected command","code":1}` |
+| `paradox32CTL/status/ACFailure` | no | `{"ACfailure":true}` when mains power fails, `false` when it is back |
+| `paradox32CTL/status/PanelStatus0` | no | Reply to `panelstatus` 0: troubles (`Timer_Loss`, `PowerTrouble`, `ACFailureTrouble`, `BatteryTrouble`, `TelephoneLineTrouble`) and voltages in volts: `InputVoltage` (from the transformer), `BatteryVoltage`, `DCVoltage` (AUX output). The raw levels are in `ACInputDCVoltageLevel`, `BatteryDCVoltage` and `PSUDCVoltage` (DC output) |
+| `paradox32CTL/status/ZoneStatus` | no | Reply to `panelstatus` 0: open zones, in four messages `{"Z1":0,...,"Z8":0}` to `Z32` |
+| `paradox32CTL/status/N/PanelStatus1` | no | Reply to `panelstatus` 1, per partition N: `Fire`, `Audible`, `Silent`, `AlarmFlg`, `StayFlg`, `SleepFlg`, `ArmFlg`, `zoneisbypassed` |
+
+### Home Assistant
+
+| Topic | Retained | Content |
+|---|---|---|
+| `paradox32CTL/hassio/zoneX` | yes | Zone X (1-32): `ON` (open) or `OFF`. With `usePartitions`: `paradox32CTL/hassio/<partition>/zoneX` |
+| `paradox32CTL/hassio/zoneX/attributes` | yes | The zone's label from the panel: `{"label":"<zone label>"}`. Published when the zone's first event after a start shows the label, and again when it changes |
+| `paradox32CTL/hassio/Arm/N` | yes | Partition N (0, or 1 with `usePartitions`): `disarmed`, `armed_home` (stay), `armed_night` (sleep), `armed_away`, `pending` (exit delay), `triggered` |
+| `paradox32CTL/hassio/ArmUser` | no | Who armed or disarmed: `{"text":"Disarmed by <user label>","action":"disarmed","user":7,"label":"<user label>","partition":0,"time":"26/12/19 21:54"}`. For special arming and disarming (auto-arming, keyswitch, software) `text` says how instead, without `user` and `label` |
+
+### HomeKit (Homebridge)
+
+| Topic | Retained | Content |
+|---|---|---|
+| `paradox32CTL/HomeKit/zoneX` | no | `{"zone":3,"zoneName":"<zone label>","partition":0,"state":true}` |
+| `paradox32CTL/HomeKit/N/armState` | no | `{"SecuritySystemCurrentState":3}`, and `{"SecuritySystemTargetState":...}` when an arm or disarm command arrives (0 stay, 1 away, 2 night, 3 disarmed, 4 alarm) |
+
+## Home Assistant
+
+The bridge announces itself through [MQTT discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery),
+so no YAML is needed. Two devices appear:
+
+**Paradox bridge** (this ESP32): firmware = the bridge's git version, with a diagnostic **Connection** sensor (from
+the LWT).
+
+**Paradox alarm** (connected via the bridge): model and firmware of the panel, for example MG5050 and 4.92 (build 4).
+The bridge learns them at its first login (the first command with a valid code) and keeps them in flash; until then
+the model shows as "Paradox panel". The device has:
+
+- **Alarm** (alarm control panel) for partition 0, and partition 1 with `usePartitions`. Home Assistant asks for the
+  code on every arm and disarm and sends it as a normal command to the in topic; the panel checks it. Night arm
+  uses the panel's sleep mode and shows as armed night. The exit delay shows as arming.
+- **Zone N** (binary sensor) for each zone the panel uses. Names are generic: rename them in Home Assistant and set
+  "Show as" (door, motion ...). Fire, gas, heat, water, freeze, panic and hold-up zones get a matching class.
+  The zone's label from the panel shows as the attribute `label` once the zone has sent an event. Note that the
+  labels (usually room names) are then stored on the broker (retained) and in Home Assistant's database and
+  backups.
+- **Last arm/disarm** (sensor) from `hassio/ArmUser`, with the user, action and time as attributes. It isn't
+  retained, so it is empty after a Home Assistant restart until the next arm or disarm. Arming and disarming
+  from Home Assistant show as done through software; Home Assistant's logbook shows which of its users did it.
+
+All of the panel's entities are unavailable while the bridge is offline. The bridge publishes the discovery messages when it
+connects, when Home Assistant restarts, and when the zones change.
+
+Which zones are in use comes from the panel's zone definitions (zone types only, no labels). The panel allows that
+read only after a login, so the bridge reads them after the first command with a valid code after each start (for
+example `panelstatus`) and keeps them in flash for the next start. Until then only the alarm panel and the sensor
+appear. Send `readzones` to read them again after changing zones on the panel.
+
+### Broker access (ACL)
+
+The in topic carries alarm codes, so restrict the bridge's topics to the bridge and Home Assistant. With the
+Mosquitto add-on's access control list, the bridge's user needs:
+
+```
+user <bridge user>
+topic readwrite paradox32CTL/#
+topic write homeassistant/+/paradox32CTL/#
+topic read homeassistant/status
+```
+
+Home Assistant's user needs to read `paradox32CTL/#` and write `paradox32CTL/in` (for the alarm panel). Give no
+other user access to `paradox32CTL/#`.
+
+## Commands
+
+Commands go to `paradox32CTL/in` as JSON:
+
+```json
+{"password":"1234","Command":"arm","Subcommand":"0"}
+```
+
+`password` is a user code of the panel (4 digits, or 6 with `USE6DigitCode`). Create a separate panel user for
+the bridge rather than using your own code.
+
+| Command | Subcommand | What it does |
+|---|---|---|
+| `arm` | partition (0-1) | Arm away |
+| `stay` | partition | Arm stay |
+| `sleep` | partition | Arm sleep |
+| `disarm` | partition | Disarm |
+| `bypass` | zone number - 1 (0-31) | Toggle the bypass of a zone |
+| `PGM_ON`, `PGM_OFF` | PGM output (0-31) | Switch a PGM output |
+| `panelstatus` | `0` | Troubles, voltages and open zones (status/PanelStatus0, status/ZoneStatus) |
+| `panelstatus` | `1` | Arm and alarm flags of both partitions (status/N/PanelStatus1) and the arm state |
+| `armstate` | | Publish the current arm state again |
+| `setdate` | | Set the panel clock from NTP (time zone `TZ_INFO`) |
+| `readzones` | | Read the zone definitions again (Home Assistant discovery) |
+
+A missing `Subcommand` is 0. HomeKit's `SecuritySystemTargetState` (0 stay, 1 away, 2 night, 3 disarm) can replace
+`Command`.
+
+The panel checks the code when the bridge logs in. A command with a different code than the one that opened the
+current session makes the bridge log in again, so the code of every command is checked. A rejected code is never
+retried, and neither are control commands (bypass toggles), because repeated wrong codes can lock the keypad.
+Problems are reported on the status topic.
+
+### Bridge settings
+
+Plain text messages on the in topic:
+
+| Message | Effect |
+|---|---|
+| `trace=1`, `trace=0` | Trace output on the USB serial port (UART0, 9600 baud). Codes are never printed |
+| `ota=1`, `ota=0` | Allow or block OTA updates until the next restart (default allowed) |
+| `sendeventdescriptions=1`, `sendeventdescriptions=0` | Event descriptions (`eventD`, `sub_eventD`) in the out messages |
+| `resetwifi=1` | Clear the Wi-Fi settings and restart into the setup access point |
+| `baud=<rate>` | Debug build only: change the panel serial speed until the next restart |
+
+## Security
+
+- The in topic carries alarm codes and accepts commands: restrict it with the broker's ACL (see above).
+- MQTT runs without TLS, so codes cross the network in plain text. Keep the bridge and the broker on a trusted
+  network, away from guest and IoT devices.
+- OTA updates have no password. Anyone on the network can flash the board while OTA is allowed; send `ota=0` to
+  block it until the next restart.
+- The setup access point uses a fixed password (`configParadox32`). It only opens when the board can't join Wi-Fi.
+
+## Debugging
+
+The debug build (`pio run -e debug`) publishes every frame from the panel as hex on `paradox32CTL/status/raw`,
+with milliseconds since boot and labels: `loop` (event), `quick` (reply to a command), `sent` (first 4 bytes of a
+frame to the panel; never more, because the login frame carries the code), `quick-timeout`, `resync` and others.
+Otherwise it behaves like the normal build.
+
+## Development
+
+- `src/`: the firmware. `main.cpp` (setup and loop), `main.h` (settings), `PanelLink` (serial frames), `PanelCommands`
+  (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
+  `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `Network` (Wi-Fi portal, settings,
+  HTTP/SSDP/mDNS, OTA), `ParadoxEvents` (event descriptions).
+- `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing, without Arduino
+  dependencies. `lib/HassDiscovery`: the discovery messages.
+- `test/`: unit tests for both libraries, run on the computer with `pio test -e native`.
+
+Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmInterface/pai).
+
+## Changes in this fork
+
+- Home Assistant MQTT discovery (alarm panel, zones in use, last arm/disarm), zone definitions read from the panel,
+  `readzones` command, `hassio/ArmUser` topic.
+- Security: the code of every command is checked by the panel (before, any code worked while a session was open);
+  the MQTT password is no longer written to the panel's serial bus; codes are never printed in trace output.
+- Voltages in volts, and the battery and DC raw levels fixed (they were swapped).
+- Reliable panel communication: checked frames with resync, events handled while waiting for a reply, no command
+  sent while the panel is sending, timeouts instead of hangs, a larger receive buffer, retry for status reads,
+  faster login, and fixed login and `setdate` frames.
+- The MQTT broker set in the setup portal is used (it was ignored), and `setdate` handles daylight saving time.
+- Fixed memory corruption on bypass and PGM commands and a buffer overflow when publishing.
+- Code split into modules, with unit tests.
+
+## Upstream release log
+
 20210210
 1. Added datetime to E0 message
 2. code cleanup and bug fixes
@@ -114,16 +275,4 @@ A command can be any of the following:
 
 20180804: Wiki added Home Assistant Config (works with node-red) 
 
-20180721: Changed to user based password, use the same 4 digit code used on panel for control. 
-
-
-
-Continue reading the wiki for more information.
-
-## Next Steps
-1. Add homekit support
-2. Add support for sim700 GSM so project can be used as gsm dialer.
-3. Add ademco signaling for reporting station support.
-
-
-
+20180721: Changed to user based password, use the same 4 digit code used on panel for control.
