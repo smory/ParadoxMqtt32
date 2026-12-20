@@ -31,9 +31,12 @@ extern void (*onMqttConnected)();
 
 void SetupMqttTopics();
 
-// Connect (blocking until connected), publish LWT ON and subscribe to the in topic.
+// Try once to connect (when Wi-Fi is up and a broker is set), then publish LWT ON and subscribe to the in topic.
+// A try can take a few seconds when the broker doesn't answer. Returns whether MQTT is connected.
 boolean reconnect();
-// Call often: reconnects at most every 5 s when the connection is down, otherwise handles MQTT traffic.
+// Call often: handles MQTT traffic, or, while the connection is down, tries to connect every MqttRetryMs
+// (every MqttSlowRetryMs after MqttFastRetries failures in a row). The bridge keeps running meanwhile, so OTA
+// updates and the portal stay reachable.
 void handleMqttKeepAlive();
 void subscribing(char* topicName);
 

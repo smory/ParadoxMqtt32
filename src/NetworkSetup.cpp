@@ -23,6 +23,7 @@ void setup_wifi(){
   unsigned int mqtt_port_x = atoi(Mqtt_ServerPort);
   client.setServer(Mqtt_ServerAddress, mqtt_port_x);
 
+  // One try now. When it fails, the loop keeps trying (handleMqttKeepAlive), and OTA updates stay possible.
   reconnect();
 
   Debug.println(F("WiFi connected"));

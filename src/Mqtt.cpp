@@ -24,6 +24,9 @@ char Mqtt_Password[50];
 long lastReconnectAttempt = 0;
 void (*onMqttConnected)() = NULL;
 
+// Failed connection tries in a row
+static uint8_t failedConnects = 0;
+
 void SetupMqttTopics()
 {
   sprintf(root_topicStatus, "%s/%s", Hostname, def_topicStatus);
@@ -39,7 +42,9 @@ void SetupMqttTopics()
 void handleMqttKeepAlive(){
   if (!client.connected()) {
     long now = millis();
-    if (now - lastReconnectAttempt > 5000) {
+    // A try blocks the bridge for seconds when the broker doesn't answer: after a few failures try less often
+    long retryMs = failedConnects < MqttFastRetries ? MqttRetryMs : MqttSlowRetryMs;
+    if (now - lastReconnectAttempt > retryMs) {
       lastReconnectAttempt = now;
       if (reconnect()) {
         lastReconnectAttempt = 0;
@@ -59,33 +64,43 @@ void subscribing(char* topicName){
 }
 
 boolean reconnect() {
-  // Loop until we're reconnected
-  while (!client.connected()) {
-    trc("Attempting MQTT connection...");
-    String mqname = WiFi.macAddress();
-    char charBuf[50];
-    mqname.toCharArray(charBuf, 50);
-
-    if (WiFi.status() != WL_CONNECTED) {
+  if (client.connected()) {
+    return true;
+  }
+  if (Mqtt_ServerAddress[0] == 0) {
+    return false;  // no broker set yet (see the portal)
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    // The Wi-Fi library rejoins by itself, except after some failures: start it again now and then
+    static unsigned long lastWifiBegin = 0;
+    if (millis() - lastWifiBegin > WifiRejoinMs) {
+      lastWifiBegin = millis();
       WiFi.begin();
-      vTaskDelay(5000);
     }
+    return false;
+  }
 
-    if (client.connect(charBuf, Mqtt_Username, Mqtt_Password, LWT, 2, true, "OFF")) {
-      trc("MQTT connected");
-      sendMQTT(LWT, "ON", true);
-      char topicNameRec[50];
-      sprintf(topicNameRec, "%s/%s", Hostname, def_topicIn);
-      subscribing(topicNameRec);
-      if (onMqttConnected != NULL)
-      {
-        onMqttConnected();
-      }
-    } else {
-      trc("failed, rc=");
-      trc(String(client.state()));
-      trc(" try again in 5 seconds");
-      delay(5000);
+  trc("Attempting MQTT connection...");
+  String mqname = WiFi.macAddress();
+  char charBuf[50];
+  mqname.toCharArray(charBuf, 50);
+
+  if (client.connect(charBuf, Mqtt_Username, Mqtt_Password, LWT, 2, true, "OFF")) {
+    trc("MQTT connected");
+    failedConnects = 0;
+    sendMQTT(LWT, "ON", true);
+    char topicNameRec[50];
+    sprintf(topicNameRec, "%s/%s", Hostname, def_topicIn);
+    subscribing(topicNameRec);
+    if (onMqttConnected != NULL)
+    {
+      onMqttConnected();
+    }
+  } else {
+    trc("failed, rc=");
+    trc(String(client.state()));
+    if (failedConnects < 255) {
+      failedConnects++;
     }
   }
   return client.connected();

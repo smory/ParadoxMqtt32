@@ -282,6 +282,8 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
 - Arduino core 4.0 (platform `espressif32` 9.0.0), ArduinoJson 7 and WiFiManager 2.0.17. SSDP (UPnP discovery) is
   removed: nothing used it. The setup portal can take new settings and pages, and it opens when the MQTT server is
   empty (before, the board restarted in a loop).
+- The bridge keeps running while the MQTT broker can't be reached (before, it waited for the broker and did nothing
+  else, not even an OTA update).
 
 ## Upstream release log
 

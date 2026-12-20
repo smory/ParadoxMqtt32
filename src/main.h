@@ -29,6 +29,14 @@
 #define PortalPassword "configParadox32"
 #define PortalTimeoutSeconds 180
 
+// While Wi-Fi is down in normal operation: how often the board starts joining again by itself
+#define WifiRejoinMs 15000
+
+// MQTT connection tries while the broker can't be reached. A try can block the bridge for a few seconds.
+#define MqttRetryMs 5000        // between the first tries
+#define MqttFastRetries 3       // after this many failures in a row...
+#define MqttSlowRetryMs 15000   // ...this long between tries
+
 // Local time zone for the setdate command, as a POSIX TZ string, so daylight saving time is handled.
 // Central Europe: "CET-1CEST,M3.5.0,M10.5.0/3". UK: "GMT0BST,M3.5.0/1,M10.5.0". US Eastern: "EST5EDT,M3.2.0,M11.1.0".
 #define TZ_INFO "CET-1CEST,M3.5.0,M10.5.0/3"
