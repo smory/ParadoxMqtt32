@@ -18,7 +18,7 @@ extern char root_topicArmHomekit[50];
 extern char root_topicArmUser[50];
 extern char LWT[50];
 
-// Broker settings: the defaults from main.h, then the values from /config.json or the setup portal
+// Broker settings (see BridgeSettings): the defaults from main.h, then the values from /config.json or the setup portal
 extern char Mqtt_ServerAddress[50];
 extern char Mqtt_ServerPort[50];
 extern char Mqtt_Username[50];
@@ -29,7 +29,6 @@ extern long lastReconnectAttempt;
 // Called after every (re)connect, once LWT ON is published and the in topic is subscribed. May be NULL.
 extern void (*onMqttConnected)();
 
-void SetupMqttServer();
 void SetupMqttTopics();
 
 // Connect (blocking until connected), publish LWT ON and subscribe to the in topic.

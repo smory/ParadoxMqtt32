@@ -16,12 +16,18 @@
 #define firmware FIRMWARE_VERSION
 
 // Defaults for the MQTT broker. The values saved from the setup portal (/config.json) replace them.
+// All settings the portal shows are listed in BridgeSettings.cpp.
 #define mqtt_server       "192.168.2.230"
 #define mqtt_port         "1883"
 #define mqtt_user         ""
 #define mqtt_password     ""
 
 #define Hostname          "paradox32CTL" //not more than 15
+
+// Setup portal (see SetupPortal.h): the access point <Hostname> with this password, page http://192.168.4.1.
+// When it isn't used for PortalTimeoutSeconds, the board restarts and tries the saved Wi-Fi again.
+#define PortalPassword "configParadox32"
+#define PortalTimeoutSeconds 180
 
 // Local time zone for the setdate command, as a POSIX TZ string, so daylight saving time is handled.
 // Central Europe: "CET-1CEST,M3.5.0,M10.5.0/3". UK: "GMT0BST,M3.5.0/1,M10.5.0". US Eastern: "EST5EDT,M3.2.0,M11.1.0".

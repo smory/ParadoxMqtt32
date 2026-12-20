@@ -9,7 +9,9 @@
 //   CommandHandler messages on the in topic
 //   Discovery      Home Assistant MQTT discovery
 //   Mqtt           broker connection and publishing
-//   NetworkSetup   Wi-Fi setup portal, saved settings, HTTP/SSDP/mDNS, OTA
+//   BridgeSettings settings the setup portal shows and /config.json keeps (MQTT broker)
+//   SetupPortal    WiFiManager setup portal: Wi-Fi, the settings, and pages added to it
+//   NetworkSetup   start-up of Wi-Fi and MQTT, HTTP/SSDP/mDNS, OTA
 //   SsdpResponder  UPnP discovery (lib/SsdpProtocol: the messages)
 //   lib/ParadoxProtocol  frame layouts and parsing (unit tested: pio test -e native)
 #include <ArduinoOTA.h>
@@ -18,6 +20,7 @@
 
 #include "main.h"
 #include "ArmState.h"
+#include "BridgeSettings.h"
 #include "CommandHandler.h"
 #include "Discovery.h"
 #include "Log.h"
@@ -47,7 +50,6 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int length){
 }
 
 void setup() {
-  SetupMqttServer();
   SetupMqttTopics();
   pinMode(LED, OUTPUT);
 
@@ -68,8 +70,8 @@ void setup() {
   trc(F("serial monitor is up"));
   serial_flush_buffer();
 
-  trc(F("Running MountFs"));
-  mountfs();
+  trc(F("Loading settings"));
+  loadSettings();
   loadZoneDefinitions();
   loadPanelInfo();
 

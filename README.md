@@ -56,7 +56,8 @@ format). If the board doesn't find the saved Wi-Fi after the update, it opens th
    password. The board saves them and joins your Wi-Fi.
 3. The board connects to the broker and publishes `paradox32CTL/LWT` = `ON`.
 
-If the board can't join the Wi-Fi at start, it opens the access point for 180 s and then restarts. To change the
+If the board can't join the Wi-Fi at start, it opens the access point for 180 s and then restarts. It also opens it
+when the MQTT server or port is empty; leave the Wi-Fi fields empty there to keep the saved network. To change the
 settings later, send `resetwifi=1` to the in topic (or erase the flash).
 
 ### Settings in `src/main.h`
@@ -218,11 +219,23 @@ Otherwise it behaves like the normal build.
 
 - `src/`: the firmware. `main.cpp` (setup and loop), `main.h` (settings), `PanelLink` (serial frames), `PanelCommands`
   (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
-  `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `NetworkSetup` (Wi-Fi portal, settings,
-  HTTP/mDNS, OTA), `SsdpResponder` (UPnP discovery), `ParadoxEvents` (event descriptions).
+  `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `BridgeSettings` (settings in the portal and
+  `/config.json`), `SetupPortal` (WiFiManager portal), `NetworkSetup` (Wi-Fi and MQTT start-up, HTTP/mDNS, OTA),
+  `SsdpResponder` (UPnP discovery), `ParadoxEvents` (event descriptions).
 - `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing, without Arduino
   dependencies. `lib/HassDiscovery`: the discovery messages. `lib/SsdpProtocol`: the SSDP messages.
 - `test/`: unit tests for these libraries, run on the computer with `pio test -e native`.
+
+### Adding to the setup portal
+
+- **A setting:** give it a buffer (a `char` array) and add one line to `kSettings` in `src/BridgeSettings.cpp`: its
+  key in `/config.json`, label, default, buffer, whether the portal must open while it is empty, and extra input
+  attributes (for example `type='password'`). The portal shows a field for it and saves it in `/config.json`.
+  Never rename a key: the files on the boards use it.
+- **A page:** register a handler with `addPortalPage("/path", "Title", handler)` before `setup_wifi()` runs. The page
+  gets a button in the portal menu; `sendPortalPage()` answers in the portal's style. See `src/SetupPortal.h`.
+
+The portal only runs while the board isn't connected (see Setup), so its pages aren't reachable in normal operation.
 
 Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmInterface/pai).
 
@@ -240,7 +253,8 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
 - Fixed memory corruption on bypass and PGM commands and a buffer overflow when publishing.
 - Code split into modules, with unit tests.
 - Arduino core 4.0 (platform `espressif32` 9.0.0), ArduinoJson 7 and WiFiManager 2.0.17. SSDP is built in, because
-  the ESP32SSDP library doesn't build on new cores.
+  the ESP32SSDP library doesn't build on new cores. The setup portal can take new settings and pages, and it opens
+  when the MQTT server is empty (before, the board restarted in a loop).
 
 ## Upstream release log
 

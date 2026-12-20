@@ -1,0 +1,151 @@
+#include "SetupPortal.h"
+
+#include <WiFi.h>
+#include <WiFiManager.h>
+
+#include <memory>
+#include <vector>
+
+#include "BridgeSettings.h"
+#include "Log.h"
+#include "main.h"
+
+// WiFiManager with its page head made public, so added pages look like the portal's own.
+class BridgePortal : public WiFiManager {
+ public:
+  using WiFiManager::getHTTPHead;
+};
+
+struct PortalPage {
+  const char* path;
+  const char* title;
+  PortalPageHandler handler;
+};
+
+static const int kMaxPortalPages = 8;
+static PortalPage pages[kMaxPortalPages];
+static int pageCount = 0;
+
+// The portal while joinWifi() runs, NULL otherwise
+static BridgePortal* activePortal = NULL;
+static bool shouldSaveSettings = false;
+
+// WiFiManager's own pages
+static const char* const kReservedPaths[] = {"/",     "/wifi",    "/0wifi", "/wifisave", "/info",  "/param", "/paramsave",
+                                             "/restart", "/exit", "/close",  "/erase",    "/status", "/update", "/u"};
+
+bool addPortalPage(const char* path, const char* title, PortalPageHandler handler){
+  if (activePortal != NULL || pageCount == kMaxPortalPages || path == NULL || path[0] != '/' || handler == NULL)
+  {
+    return false;
+  }
+  for (const char* reserved : kReservedPaths)
+  {
+    if (strcmp(path, reserved) == 0)
+    {
+      return false;
+    }
+  }
+  pages[pageCount++] = {path, title, handler};
+  return true;
+}
+
+void sendPortalPage(WebServer& server, const char* title, const String& body){
+  String page = activePortal != NULL ? activePortal->getHTTPHead(title) : String();
+  page += body;
+  page += FPSTR(HTTP_BACKBTN);
+  page += FPSTR(HTTP_END);
+  server.send(200, "text/html", page);
+}
+
+// Runs each time WiFiManager creates its web server, before it adds its own pages.
+static void registerPages(){
+  for (int i = 0; i < pageCount; i++)
+  {
+    PortalPageHandler handler = pages[i].handler;
+    activePortal->server->on(pages[i].path, [handler]() {
+      handler(*activePortal->server);
+    });
+  }
+}
+
+// The menu buttons of the added pages, in WiFiManager's style.
+static String pagesMenuHtml(){
+  String html;
+  for (int i = 0; i < pageCount; i++)
+  {
+    html += "<form action='";
+    html += pages[i].path;
+    html += "' method='get'><button>";
+    html += pages[i].title;
+    html += "</button></form><br/>\n";
+  }
+  return html;
+}
+
+void joinWifi(){
+  // A field per setting, with its current value. Declared before the portal, so they outlive it.
+  std::vector<std::unique_ptr<WiFiManagerParameter>> fields;
+  String menuHtml = pagesMenuHtml();
+  BridgePortal portal;
+  activePortal = &portal;
+
+  for (size_t i = 0; i < settingCount(); i++)
+  {
+    const BridgeSetting& setting = settingAt(i);
+    const char* attributes = setting.inputAttributes != NULL ? setting.inputAttributes : "";
+    fields.emplace_back(new WiFiManagerParameter(setting.key, setting.label, setting.value, setting.size - 1, attributes));
+    portal.addParameter(fields.back().get());
+  }
+
+  shouldSaveSettings = false;
+  portal.setSaveConfigCallback([]() {
+    trc(F("Should save config"));
+    shouldSaveSettings = true;
+  });
+  portal.setConfigPortalTimeout(PortalTimeoutSeconds);
+
+  if (pageCount > 0)
+  {
+    portal.setWebServerCallback(registerPages);
+    portal.setCustomMenuHTML(menuHtml.c_str());
+    // WiFiManager's default menu, with the added pages after "Configure WiFi"
+    std::vector<const char*> menu = {"wifi", "custom", "info", "exit", "sep", "update"};
+    portal.setMenu(menu);
+  }
+
+  bool connected;
+  if (requiredSettingsSet())
+  {
+    connected = portal.autoConnect(Hostname, PortalPassword);
+  }
+  else
+  {
+    // Keeps the saved Wi-Fi network: leave its fields empty in the portal to keep using it
+    trc(F("A required setting is empty, opening the setup portal"));
+    connected = portal.startConfigPortal(Hostname, PortalPassword);
+  }
+  activePortal = NULL;
+
+  if (!connected)
+  {
+    trc(F("failed to connect and hit timeout"));
+    digitalWrite(LED_BUILTIN, HIGH);
+    delay(3000);
+    // Reset and try again
+    ESP.restart();
+    delay(5000);
+  }
+  trc(F("connected...yeey :)"));
+
+  for (size_t i = 0; i < settingCount(); i++)
+  {
+    const BridgeSetting& setting = settingAt(i);
+    strlcpy(setting.value, fields[i]->getValue(), setting.size);
+  }
+  if (shouldSaveSettings)
+  {
+    trc(F("saving config"));
+    saveSettings();
+  }
+}
