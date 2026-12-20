@@ -123,10 +123,16 @@ void writePanelFrame(const byte* frame){
 
 PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expectedByte3, int expectedByte2){
   unsigned long waitStart = millis();
-  while (millis() - waitStart <= timeoutMs)
+  for (;;)
   {
     if (!readFrame())
     {
+      // Everything received so far is read: only now the time counts. Handling an event can take seconds (its
+      // publish may wait for an MQTT reconnect), and a reply that arrived meanwhile is still in the buffer.
+      if (millis() - waitStart > timeoutMs)
+      {
+        break;
+      }
       yield();
       continue;
     }
