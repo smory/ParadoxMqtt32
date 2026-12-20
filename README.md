@@ -66,6 +66,9 @@ when the MQTT server or port is empty; leave the Wi-Fi fields empty there to kee
 the settings and restarts on it). To change the settings later, send `resetwifi=1` to the in topic (or erase the
 flash).
 
+The portal never shows a saved MQTT password: its field shows `********` instead. Leave that as it is to keep the
+password, or clear the field to remove it.
+
 ### Settings in `src/main.h`
 
 | Setting | Default | Meaning |
@@ -224,7 +227,7 @@ Plain text messages on the in topic:
 - OTA updates have no password. Anyone on the network can flash the board while OTA is allowed; send `ota=0` to
   block it until the next restart.
 - The setup access point uses a fixed password (`configParadox32`). It only opens when the board can't join Wi-Fi
-  or a required setting is empty.
+  or a required setting is empty, and it never shows the saved MQTT password.
 
 ## Debugging
 
@@ -248,9 +251,9 @@ Otherwise it behaves like the normal build.
 
 - **A setting:** give it a buffer (a `char` array) and add one line to `kSettings` in `src/BridgeSettings.cpp`: its
   key in `/config.json`, label, default, buffer, whether it is required (the portal won't save without it), its type
-  (`SettingText`, or `SettingPassword` for a hidden field with a Show Password checkbox) and extra input attributes
-  (for example `placeholder='1883'`). The portal shows a field for it and saves it in `/config.json`.
-  Never rename a key: the files on the boards use it.
+  (`SettingText`, or `SettingPassword` for a hidden field with a Show Password checkbox that never shows the saved
+  value) and extra input attributes (for example `placeholder='1883'`). The portal shows a field for it and saves it
+  in `/config.json`. Never rename a key: the files on the boards use it.
 - **A page:** register a handler with `addPortalPage("/path", "Title", handler)` before `setup_wifi()` runs. The page
   gets a button in the portal menu; `sendPortalPage()` answers in the portal's style. See `src/SetupPortal.h`.
 
@@ -264,7 +267,8 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
   `readzones` command, `hassio/ArmUser` topic.
 - Security: the code of every command is checked by the panel (before, any code worked while a session was open),
   commands without a valid code never reach the panel, and the frame with the code is never sent twice; the MQTT
-  password is no longer written to the panel's serial bus; codes are never printed in trace output.
+  password is no longer written to the panel's serial bus or shown in the setup portal; codes are never printed in
+  trace output.
 - Voltages in volts, and the battery and DC raw levels fixed (they were swapped).
 - Reliable panel communication: checked frames with resync, events handled while waiting for a reply, no command
   sent while the panel is sending, timeouts instead of hangs, a larger receive buffer, retry for status reads,

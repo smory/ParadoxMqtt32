@@ -11,7 +11,7 @@
 // How the portal shows a setting.
 enum SettingType {
   SettingText,
-  SettingPassword,  // hidden while typing, with a Show Password checkbox
+  SettingPassword,  // hidden while typing, with a Show Password checkbox. The portal never shows the saved value.
 };
 
 struct BridgeSetting {

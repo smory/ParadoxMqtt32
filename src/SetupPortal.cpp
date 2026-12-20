@@ -19,6 +19,11 @@ class BridgePortal : public WiFiManager {
   bool savingWithoutNetwork() const { return _ssid.length() == 0; }
 };
 
+// What a password field shows when a password is saved. The page never carries the saved password itself: anyone
+// who joins the portal's access point could read it in the page source (type='password' only hides it on screen).
+// Left as it is, the saved password is kept; cleared, the password is removed.
+static const char kSavedPasswordMask[] = "********";
+
 struct PortalPage {
   const char* path;
   const char* title;
@@ -131,8 +136,13 @@ void joinWifi(){
   {
     const BridgeSetting& setting = settingAt(i);
     attributes[i] = inputAttributes(setting);
+    const char* shown = setting.value;
+    if (setting.type == SettingPassword && setting.value[0] != 0)
+    {
+      shown = kSavedPasswordMask;
+    }
     fields.emplace_back(
-        new WiFiManagerParameter(setting.key, setting.label, setting.value, setting.size - 1, attributes[i].c_str()));
+        new WiFiManagerParameter(setting.key, setting.label, shown, setting.size - 1, attributes[i].c_str()));
     portal.addParameter(fields.back().get());
 
     if (setting.type == SettingPassword)
@@ -183,7 +193,12 @@ void joinWifi(){
   for (size_t i = 0; i < count; i++)
   {
     const BridgeSetting& setting = settingAt(i);
-    strlcpy(setting.value, fields[i]->getValue(), setting.size);
+    const char* value = fields[i]->getValue();
+    if (setting.type == SettingPassword && strcmp(value, kSavedPasswordMask) == 0)
+    {
+      continue;  // left as shown: keep the saved password
+    }
+    strlcpy(setting.value, value, setting.size);
   }
   // Without a required setting nothing is saved (only when the browser ignored the required fields)
   bool settingsComplete = requiredSettingsSet();
