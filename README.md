@@ -181,11 +181,16 @@ the bridge rather than using your own code.
 | `panelstatus` | `0` | Troubles, voltages and open zones (status/PanelStatus0, status/ZoneStatus) |
 | `panelstatus` | `1` | Arm and alarm flags of both partitions (status/N/PanelStatus1) and the arm state |
 | `armstate` | | Publish the current arm state again |
-| `setdate` | | Set the panel clock from NTP (time zone `TZ_INFO`) |
+| `setdate` | | Set the panel clock from NTP (time zone `TZ_INFO`), at the next full minute (see below) |
 | `readzones` | | Read the zone definitions again (Home Assistant discovery) |
 
 A missing `Subcommand` is 0. HomeKit's `SecuritySystemTargetState` (0 stay, 1 away, 2 night, 3 disarm) can replace
 `Command`.
+
+The panel's clock takes hours and minutes only, and a set time starts its minute at 0 seconds. So `setdate` waits for
+the next full minute (at most 60 s; the status topic says how long), and the panel clock ends up exact to about a
+second. Other commands run as usual meanwhile. When the panel took the time, the status topic gets
+`{"status":"Panel clock set","time":"2026-12-20 13:15"}`.
 
 The panel checks the code when the bridge logs in. A command with a different code than the one that opened the
 current session makes the bridge log in again, so the code of every command is checked. A rejected code is never

@@ -250,7 +250,14 @@ void panelSetDate(){
   trc("sending setDate command to panel");
   writePanelFrame(data);
   PanelReply reply = readSerialQuick(0x30, PanelControlReplyTimeoutMs);
-  if (reply == ReplyTimeout)
+  if (reply == ReplyOk)
+  {
+    char status[80];
+    snprintf(status, sizeof(status), "{\"status\":\"Panel clock set\",\"time\":\"%04d-%02d-%02d %02d:%02d\"}",
+             timeinfo.tm_year + 1900, timeinfo.tm_mon + 1, timeinfo.tm_mday, timeinfo.tm_hour, timeinfo.tm_min);
+    sendMQTT(root_topicStatus, status, false);
+  }
+  else if (reply == ReplyTimeout)
   {
     sendMQTT(root_topicStatus, "{\"status\":\"No reply to setdate\"}", false);
   }

@@ -62,6 +62,16 @@ static void test_control_and_setdate_frames() {
   TEST_ASSERT_EQUAL_HEX8(0xB3, f[36]);
 }
 
+static void test_set_date_delay() {
+  TEST_ASSERT_EQUAL_UINT32(0, setDateDelayMs(0, 0));            // a minute just started
+  TEST_ASSERT_EQUAL_UINT32(0, setDateDelayMs(0, 499));          // still close enough
+  TEST_ASSERT_EQUAL_UINT32(59500, setDateDelayMs(0, 500));
+  TEST_ASSERT_EQUAL_UINT32(7000, setDateDelayMs(53, 0));        // 10:56:53 -> wait for 10:57:00
+  TEST_ASSERT_EQUAL_UINT32(30000, setDateDelayMs(30, 0));
+  TEST_ASSERT_EQUAL_UINT32(1, setDateDelayMs(59, 999));
+  TEST_ASSERT_EQUAL_UINT32(52750, setDateDelayMs(1766227147, 250));  // seconds since the epoch work too (:07.25)
+}
+
 static void test_code_fingerprint() {
   UserCode a = parseUserCode("1234", false);
   UserCode b = parseUserCode("1235", false);
@@ -305,6 +315,7 @@ int main() {
   RUN_TEST(test_start_frame);
   RUN_TEST(test_memory_read_frames);
   RUN_TEST(test_control_and_setdate_frames);
+  RUN_TEST(test_set_date_delay);
   RUN_TEST(test_code_fingerprint);
   RUN_TEST(test_login_frame);
   RUN_TEST(test_frame_validation);

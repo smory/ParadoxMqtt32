@@ -1,6 +1,7 @@
 #include "CommandHandler.h"
 
 #include <esp_wifi.h>
+#include <sys/time.h>
 
 #include "ArmState.h"
 #include "Log.h"
@@ -26,6 +27,15 @@ static int queueCount = 0;
 // Zone definitions and discovery, after a command that ran in a session opened with its code
 static bool followUpPending = false;
 static bool zoneReadRequested = false;
+
+// setdate waits for the next full minute, so the panel clock ends up exact to about a second (see
+// paradox::setDateDelayMs). It waits here, before the login: other commands run meanwhile, and the panel can't end
+// the session during the wait. Its code stays in RAM until then (at most a minute) and is wiped after it ran.
+static bool setDatePending = false;
+static paradox::Command pendingSetDate;
+static unsigned long setDateQueuedAt = 0;
+static uint32_t setDateDelay = 0;
+static const time_t kClockSetAfter = 1700000000;  // earlier means NTP hasn't set the clock yet
 
 static void queueMessage(const byte* payload, unsigned int length){
   if (length > InMessageMaxLength)
@@ -249,6 +259,21 @@ static void runFollowUp(){
   }
 }
 
+static void scheduleSetDate(const paradox::Command& data){
+  struct timeval now;
+  gettimeofday(&now, NULL);
+  // Without NTP time there is no minute to wait for: run it now, and it reports the missing time.
+  uint32_t delayMs = now.tv_sec < kClockSetAfter ? 0 : paradox::setDateDelayMs(now.tv_sec, now.tv_usec / 1000);
+  pendingSetDate = data;
+  setDateQueuedAt = millis();
+  setDateDelay = delayMs;
+  setDatePending = true;
+  if (delayMs > 0)
+  {
+    sendMQTT(root_topicStatus, "{\"status\":\"Setting the panel clock at the next full minute\",\"in_ms\":" + String(delayMs) + "}", false);
+  }
+}
+
 // One in-topic message: a setting or a JSON command. payload has room for a terminating zero at [length].
 static void handleMessage(char* payload, unsigned int length){
   payload[length] = '\0';
@@ -269,19 +294,18 @@ static void handleMessage(char* payload, unsigned int length){
     return;
   }
   trc(F("Json Data is ok "));
-  runPanelCommand(data);
+  if (data.command == paradox::kCmdSetDate)
+  {
+    scheduleSetDate(data);
+  }
+  else
+  {
+    runPanelCommand(data);
+  }
 }
 
-void handleInMessage(byte* payload, unsigned int length) {
-  if (RunningCommand)
-  {
-    queueMessage(payload, length);
-    return;
-  }
-  trc(F("Hey I got a callback "));
-  RunningCommand = true;
-  handleMessage((char *)payload, length);
-
+// The messages queued while a command ran, and the follow-up, until none are left. RunningCommand is set.
+static void runQueued(){
   char message[InMessageMaxLength + 1];
   unsigned int messageLength;
   do
@@ -293,5 +317,32 @@ void handleInMessage(byte* payload, unsigned int length) {
     }
     runFollowUp();  // may deliver more messages
   } while (queueCount > 0);
+}
+
+void handleInMessage(byte* payload, unsigned int length) {
+  if (RunningCommand)
+  {
+    queueMessage(payload, length);
+    return;
+  }
+  trc(F("Hey I got a callback "));
+  RunningCommand = true;
+  handleMessage((char *)payload, length);
+  runQueued();
+  RunningCommand = false;
+}
+
+void runPendingCommands(){
+  if (!setDatePending || RunningCommand || millis() - setDateQueuedAt < setDateDelay)
+  {
+    return;
+  }
+  RunningCommand = true;
+  paradox::Command command = pendingSetDate;
+  memset(&pendingSetDate, 0, sizeof(pendingSetDate));
+  setDatePending = false;
+  runPanelCommand(command);
+  memset(&command, 0, sizeof(command));
+  runQueued();
   RunningCommand = false;
 }

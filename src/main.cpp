@@ -112,6 +112,7 @@ void loop() {
   HTTP.handleClient();
   handleSsdp();
   handleMqttKeepAlive();
+  runPendingCommands();
   if (ArmStateRefresh > 0)
     timer.run();
 }

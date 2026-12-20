@@ -37,7 +37,8 @@ PanelReply readMemory(uint16_t address);
 void PanelStatus0();
 void PanelStatus1();
 
-// Set the panel clock from NTP.
+// Set the panel clock from NTP, now (the setdate command waits for the next full minute first, see CommandHandler).
+// Publishes "Panel clock set" or the problem on the status topic.
 void panelSetDate();
 
 // Send an arm, disarm, bypass or PGM command. Never resent: bypass toggles.

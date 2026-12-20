@@ -37,6 +37,13 @@ void buildMemoryRead(uint8_t* frame, uint16_t address);
 void buildControl(uint8_t* frame, uint8_t command, uint8_t subcommand);
 void buildSetDate(uint8_t* frame, int year, int month, int day, int hour, int minute);
 
+// The panel's clock takes hours and minutes only, and a set time starts its minute at 0 seconds. Set when a minute
+// starts, the clock is exact; set later in the minute, it is behind by the seconds already gone.
+// How long to wait from a time (its second of the minute, or seconds since the epoch, and milliseconds) until the
+// next minute starts: 0 within the first kSetDateSlackMs of a minute, which is close enough.
+const uint32_t kSetDateSlackMs = 500;
+uint32_t setDateDelayMs(uint32_t seconds, uint32_t milliseconds);
+
 }  // namespace paradox
 
 #endif
