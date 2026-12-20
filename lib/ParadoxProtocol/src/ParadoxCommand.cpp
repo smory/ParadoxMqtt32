@@ -2,10 +2,67 @@
 
 #include <ArduinoJson.h>
 #include <ctype.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
 namespace paradox {
+
+// ArduinoJson 7 copies every string it parses into heap blocks that it frees without clearing them. A command
+// carries the user code, so the command parser uses this allocator: it clears each block before freeing it.
+class WipingAllocator : public ArduinoJson::Allocator {
+ public:
+  void* allocate(size_t size) override {
+    Header* block = static_cast<Header*>(malloc(sizeof(Header) + size));
+    if (block == NULL) {
+      return NULL;
+    }
+    block->size = size;
+    return block + 1;
+  }
+
+  void deallocate(void* ptr) override {
+    if (ptr == NULL) {
+      return;
+    }
+    Header* block = static_cast<Header*>(ptr) - 1;
+    wipeMemory(block, sizeof(Header) + block->size);
+    free(block);
+  }
+
+  void* reallocate(void* ptr, size_t newSize) override {
+    if (ptr == NULL) {
+      return allocate(newSize);
+    }
+    // Always a new block, so the old one is cleared before it is freed
+    void* moved = allocate(newSize);
+    if (moved == NULL) {
+      return NULL;
+    }
+    size_t oldSize = (static_cast<Header*>(ptr) - 1)->size;
+    memcpy(moved, ptr, oldSize < newSize ? oldSize : newSize);
+    deallocate(ptr);
+    return moved;
+  }
+
+ private:
+  union Header {
+    size_t size;
+    max_align_t align;  // keeps the block that follows aligned like malloc()'s
+  };
+};
+
+void wipeMemory(void* data, size_t size) {
+  volatile uint8_t* bytes = static_cast<volatile uint8_t*>(data);
+  while (size-- > 0) {
+    *bytes++ = 0;
+  }
+}
+
+// A key that is present, also with a null value (what containsKey() did before ArduinoJson 7).
+static bool hasKey(JsonDocument& doc, const char* key) {
+  return doc[key].is<JsonVariantConst>();
+}
 
 static bool equalsIgnoreCase(const char* a, const char* b) {
   while (*a && *b) {
@@ -47,6 +104,7 @@ static uint8_t codePair(const char* password, size_t offset) {
     pair[i] = password[offset + i];
   }
   unsigned long value = strtoul(pair, NULL, 16);
+  wipeMemory(pair, sizeof(pair));
   if (value < 10) {
     value += 160;
   }
@@ -59,6 +117,16 @@ UserCode parseUserCode(const char* password, bool sixDigitCode) {
   code.bytes[1] = codePair(password, 2);
   code.bytes[2] = sixDigitCode ? codePair(password, 4) : 0xFF;
   return code;
+}
+
+bool isValidUserCode(const char* password, bool sixDigitCode) {
+  size_t digits = sixDigitCode ? 6 : 4;
+  for (size_t i = 0; i < digits; i++) {
+    if (password[i] < '0' || password[i] > '9') {
+      return false;  // also at the terminating zero of a shorter one
+    }
+  }
+  return password[digits] == '\0';
 }
 
 uint32_t codeFingerprint(const UserCode& code, uint32_t salt) {
@@ -89,8 +157,9 @@ static void valueAsText(JsonVariantConst value, char* out, size_t outSize) {
   }
 }
 
-bool parseCommandJson(char* payload, size_t length, bool sixDigitCode, Command& out) {
-  DynamicJsonDocument root(256);
+bool parseCommandJson(const char* payload, size_t length, bool sixDigitCode, Command& out) {
+  WipingAllocator allocator;
+  JsonDocument root(&allocator);
   if (length > 256) {
     length = 256;
   }
@@ -102,24 +171,25 @@ bool parseCommandJson(char* payload, size_t length, bool sixDigitCode, Command& 
   valueAsText(root["password"], password, sizeof(password));
 
   char subcommand[16] = "0";
-  if (root.containsKey("Subcommand")) {
+  if (hasKey(root, "Subcommand")) {
     valueAsText(root["Subcommand"], subcommand, sizeof(subcommand));
   }
 
   char command[24] = "";
-  if (root.containsKey("Command")) {
+  if (hasKey(root, "Command")) {
     valueAsText(root["Command"], command, sizeof(command));
   }
-  if (root.containsKey("SecuritySystemTargetState")) {
+  if (hasKey(root, "SecuritySystemTargetState")) {
     valueAsText(root["SecuritySystemTargetState"], command, sizeof(command));
   }
 
   out.code = parseUserCode(password, sixDigitCode);
+  out.codeValid = isValidUserCode(password, sixDigitCode);
   out.command = commandFromName(command);
   out.subcommand = parseSubcommand(subcommand);
 
   // Don't leave the code on the stack longer than needed
-  memset(password, 0, sizeof(password));
+  wipeMemory(password, sizeof(password));
   return true;
 }
 

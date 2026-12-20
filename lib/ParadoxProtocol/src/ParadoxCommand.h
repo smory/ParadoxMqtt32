@@ -34,6 +34,13 @@ uint8_t commandFromName(const char* name);
 // value is below 10 gets 0xA0 added (so "05" becomes 0xA5). The third byte is 0xFF unless sixDigitCode.
 UserCode parseUserCode(const char* password, bool sixDigitCode);
 
+// True when password is a code the panel can take: exactly 4 digits, or 6 with sixDigitCode. Anything else
+// would reach the panel as a made-up code and count as a wrong one.
+bool isValidUserCode(const char* password, bool sixDigitCode);
+
+// Clear memory that held a code. Unlike memset(), the compiler can't drop it when the memory isn't read again.
+void wipeMemory(void* data, size_t size);
+
 // Subcommand as a number: up to 3 characters, decimal, or hex/octal with a 0x/0 prefix.
 uint8_t parseSubcommand(const char* text);
 
@@ -42,14 +49,16 @@ uint32_t codeFingerprint(const UserCode& code, uint32_t salt);
 
 struct Command {
   UserCode code;
+  bool codeValid;      // "password" was a valid code (isValidUserCode); never send code to the panel otherwise
   uint8_t command;     // kCmd... value
   uint8_t subcommand;  // partition, zone or status block
 };
 
 // Parse a JSON command (at most 256 bytes are read). "SecuritySystemTargetState" (HomeKit) wins over
-// "Command"; a missing "Subcommand" is 0. False when the JSON can't be parsed.
-// The payload is parsed in place (ArduinoJson zero-copy mode), so it gets modified.
-bool parseCommandJson(char* payload, size_t length, bool sixDigitCode, Command& out);
+// "Command"; a missing "Subcommand" is 0. False when the JSON can't be parsed. A missing or malformed
+// "password" still parses, with codeValid false.
+// The payload isn't changed. The copies the parser makes (the code among them) are cleared before they are freed.
+bool parseCommandJson(const char* payload, size_t length, bool sixDigitCode, Command& out);
 
 }  // namespace paradox
 

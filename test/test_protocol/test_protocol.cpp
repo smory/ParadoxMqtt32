@@ -62,6 +62,16 @@ static void test_control_and_setdate_frames() {
   TEST_ASSERT_EQUAL_HEX8(0xB3, f[36]);
 }
 
+static void test_set_date_delay() {
+  TEST_ASSERT_EQUAL_UINT32(0, setDateDelayMs(0, 0));            // a minute just started
+  TEST_ASSERT_EQUAL_UINT32(0, setDateDelayMs(0, 499));          // still close enough
+  TEST_ASSERT_EQUAL_UINT32(59500, setDateDelayMs(0, 500));
+  TEST_ASSERT_EQUAL_UINT32(7000, setDateDelayMs(53, 0));        // 10:56:53 -> wait for 10:57:00
+  TEST_ASSERT_EQUAL_UINT32(30000, setDateDelayMs(30, 0));
+  TEST_ASSERT_EQUAL_UINT32(1, setDateDelayMs(59, 999));
+  TEST_ASSERT_EQUAL_UINT32(52750, setDateDelayMs(1766227147, 250));  // seconds since the epoch work too (:07.25)
+}
+
 static void test_code_fingerprint() {
   UserCode a = parseUserCode("1234", false);
   UserCode b = parseUserCode("1235", false);
@@ -146,6 +156,29 @@ static void test_user_code() {
   TEST_ASSERT_EQUAL_HEX8(0x56, c.bytes[2]);
 }
 
+static void test_user_code_validation() {
+  TEST_ASSERT_TRUE(isValidUserCode("1234", false));
+  TEST_ASSERT_TRUE(isValidUserCode("0000", false));
+  TEST_ASSERT_TRUE(isValidUserCode("123456", true));
+  TEST_ASSERT_FALSE(isValidUserCode("", false));
+  TEST_ASSERT_FALSE(isValidUserCode("null", false));     // what a missing "password" becomes
+  TEST_ASSERT_FALSE(isValidUserCode("123", false));
+  TEST_ASSERT_FALSE(isValidUserCode("12345", false));
+  TEST_ASSERT_FALSE(isValidUserCode("123456", false));   // would be cut to its first 4 digits
+  TEST_ASSERT_FALSE(isValidUserCode("1234", true));      // the third byte would be made up
+  TEST_ASSERT_FALSE(isValidUserCode("12a4", false));
+  TEST_ASSERT_FALSE(isValidUserCode(" 1234", false));
+  TEST_ASSERT_FALSE(isValidUserCode("-123", false));
+}
+
+static void test_wipe_memory() {
+  char code[] = "1234";
+  wipeMemory(code, sizeof(code));
+  for (size_t i = 0; i < sizeof(code); i++) {
+    TEST_ASSERT_EQUAL_HEX8(0, code[i]);
+  }
+}
+
 static void test_command_names_and_subcommands() {
   TEST_ASSERT_EQUAL_HEX8(kCmdFullArm, commandFromName("ARM"));
   TEST_ASSERT_EQUAL_HEX8(kCmdDisarm, commandFromName("Disarm"));
@@ -175,6 +208,7 @@ static void test_command_json() {
   TEST_ASSERT_TRUE(parseCommandJson(json1, strlen(json1), false, c));
   TEST_ASSERT_EQUAL_HEX8(0x12, c.code.bytes[0]);
   TEST_ASSERT_EQUAL_HEX8(0x34, c.code.bytes[1]);
+  TEST_ASSERT_TRUE(c.codeValid);
   TEST_ASSERT_EQUAL_HEX8(kCmdDisarm, c.command);
   TEST_ASSERT_EQUAL(1, c.subcommand);
 
@@ -188,6 +222,30 @@ static void test_command_json() {
   TEST_ASSERT_EQUAL_HEX8(kCmdPanelStatus, c.command);
   TEST_ASSERT_EQUAL(0, c.subcommand);
   TEST_ASSERT_EQUAL_HEX8(0xA0, c.code.bytes[0]);  // no password
+  TEST_ASSERT_FALSE(c.codeValid);                 // ...so it must not go to the panel
+
+  char jsonNumber[] = "{\"password\":1234,\"Command\":\"arm\"}";  // a number works as before
+  TEST_ASSERT_TRUE(parseCommandJson(jsonNumber, strlen(jsonNumber), false, c));
+  TEST_ASSERT_TRUE(c.codeValid);
+  TEST_ASSERT_EQUAL_HEX8(0x12, c.code.bytes[0]);
+
+  char jsonShort[] = "{\"password\":\"123\",\"Command\":\"arm\"}";
+  TEST_ASSERT_TRUE(parseCommandJson(jsonShort, strlen(jsonShort), false, c));
+  TEST_ASSERT_FALSE(c.codeValid);
+  TEST_ASSERT_EQUAL_HEX8(kCmdFullArm, c.command);
+
+  // A key with a null value still counts: here the HomeKit state (null) wins over "Command"
+  char json4[] = "{\"Command\":\"arm\",\"SecuritySystemTargetState\":null}";
+  TEST_ASSERT_TRUE(parseCommandJson(json4, strlen(json4), false, c));
+  TEST_ASSERT_EQUAL_HEX8(kCmdNone, c.command);
+
+  // The payload isn't changed
+  char json5[] = "{\"password\":\"1234\",\"Command\":\"arm\"}";
+  char copy[sizeof(json5)];
+  memcpy(copy, json5, sizeof(json5));
+  TEST_ASSERT_TRUE(parseCommandJson(json5, strlen(json5), false, c));
+  TEST_ASSERT_EQUAL_STRING(copy, json5);
+  TEST_ASSERT_EQUAL_HEX8(kCmdFullArm, c.command);
 
   char bad[] = "{\"password\":";
   TEST_ASSERT_FALSE(parseCommandJson(bad, strlen(bad), false, c));
@@ -285,6 +343,19 @@ static void test_zone_definitions() {
   TEST_ASSERT_EQUAL_STRING("moisture", zoneDeviceClass(kZoneWater24h));
   TEST_ASSERT_NULL(zoneDeviceClass(1));
   TEST_ASSERT_NULL(zoneDeviceClass(8));
+
+  TEST_ASSERT_EQUAL_STRING("Disabled", zoneTypeName(kZoneDisabled));
+  TEST_ASSERT_EQUAL_STRING("Entry Delay 1", zoneTypeName(1));
+  TEST_ASSERT_EQUAL_STRING("Follow (Sleep/Full Arm)", zoneTypeName(6));
+  TEST_ASSERT_EQUAL_STRING("Instant", zoneTypeName(8));
+  TEST_ASSERT_EQUAL_STRING("Instant (Full Arm)", zoneTypeName(10));
+  TEST_ASSERT_EQUAL_STRING("Instant Fire", zoneTypeName(kZoneInstantFire));
+  TEST_ASSERT_EQUAL_STRING("24Hr. Panic", zoneTypeName(kZonePanic24h));
+  TEST_ASSERT_EQUAL_STRING("Instant No Pre-Alarm", zoneTypeName(23));
+  TEST_ASSERT_EQUAL_STRING("Keyswitch Momentary", zoneTypeName(26));
+  TEST_ASSERT_NULL(zoneTypeName(27));
+  TEST_ASSERT_NULL(zoneTypeName(33));
+  TEST_ASSERT_NULL(zoneTypeName(255));
 }
 
 int main() {
@@ -292,11 +363,14 @@ int main() {
   RUN_TEST(test_start_frame);
   RUN_TEST(test_memory_read_frames);
   RUN_TEST(test_control_and_setdate_frames);
+  RUN_TEST(test_set_date_delay);
   RUN_TEST(test_code_fingerprint);
   RUN_TEST(test_login_frame);
   RUN_TEST(test_frame_validation);
   RUN_TEST(test_label_to_utf8);
   RUN_TEST(test_user_code);
+  RUN_TEST(test_user_code_validation);
+  RUN_TEST(test_wipe_memory);
   RUN_TEST(test_command_names_and_subcommands);
   RUN_TEST(test_command_json);
   RUN_TEST(test_status_blocks);

@@ -2,15 +2,18 @@
 
 #include <ParadoxEvents.h>
 
+#include <HassDiscovery.h>
+
 #include "ArmState.h"
 #include "Log.h"
 #include "Mqtt.h"
 #include "PanelCommands.h"
 #include "PanelLink.h"
+#include "Zones.h"
 
 static void sendACFail(bool acfailure)
 {
-  DynamicJsonDocument json(64);
+  JsonDocument json;
   char doc[64];
   json["ACfailure"] = acfailure;
   char topic[128];
@@ -19,40 +22,46 @@ static void sendACFail(bool acfailure)
   sendCharMQTT(topic, doc, false);
 }
 
-// Hash of the label last published per zone (0 = none yet since boot), so a label goes out once per boot
-// and again only when it changes.
-static uint32_t publishedLabelHash[paradox::kZoneCount + 1];
+// Hash of the attributes last published per zone (0 = none yet since boot), so they go out once per boot and
+// again only when the label or the zone type changes.
+static uint32_t publishedAttributesHash[paradox::kZoneCount + 1];
 
-static uint32_t labelHash(const String& label){
-  uint32_t hash = 2166136261u;  // FNV-1a
+static uint32_t attributesHash(const String& label, int zoneType){
+  uint32_t hash = 2166136261u;  // FNV-1a over the label and the zone type
   for (unsigned int i = 0; i < label.length(); i++)
   {
     hash ^= (uint8_t)label[i];
     hash *= 16777619u;
   }
+  hash ^= (uint32_t)(zoneType + 1);  // 0 while the type isn't known
+  hash *= 16777619u;
   return hash == 0 ? 1 : hash;
 }
 
-// Publish a zone's label as its Home Assistant attributes, retained: {"label":"<zone label>"}
-static void sendZoneLabel(byte zone, byte partition, String label){
+// Publish a zone's label, and its type once the zone definitions are known, as its Home Assistant attributes,
+// retained (hass::zoneAttributes()). The label comes only with events, so this is the one place that publishes them.
+static void sendZoneAttributes(byte zone, byte partition, String label){
   label.trim();
   if (zone < 1 || zone > paradox::kZoneCount || label.length() == 0)
   {
     return;
   }
-  uint32_t hash = labelHash(label);
-  if (publishedLabelHash[zone] == hash)
+  int zoneType = zoneDefinitionsKnown() ? zoneDefinitions[zone - 1].type : -1;
+  uint32_t hash = attributesHash(label, zoneType);
+  if (publishedAttributesHash[zone] == hash)
+  {
+    return;
+  }
+  char output[192];
+  if (hass::zoneAttributes(output, sizeof(output), label.c_str(), zoneType,
+                           zoneType >= 0 ? paradox::zoneTypeName(zoneType) : NULL) == 0)
   {
     return;
   }
   char topic[96];
   hassZoneTopic(topic, sizeof(topic), partition, zone, "/attributes");
-  DynamicJsonDocument json(128);
-  json["label"] = label;
-  char output[96];
-  serializeJson(json, output);
   sendCharMQTT(topic, output, true);
-  publishedLabelHash[zone] = hash;
+  publishedAttributesHash[zone] = hash;
 }
 
 // Who armed or disarmed: events 29 and 31-33 carry the user number (sub-event) and the user's label;
@@ -72,7 +81,7 @@ static void sendArmUser(byte event, byte sub_event, byte partition, const String
     default: return;
   }
 
-  DynamicJsonDocument json(384);
+  JsonDocument json;
   String who;
   if (withUser)
   {
@@ -134,13 +143,13 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
     hassZoneTopic(ZoneTopic, sizeof(ZoneTopic), partition, sub_event, "");
     String zonestatus = event == 1 ? "ON" : "OFF";
     sendMQTT(ZoneTopic, zonestatus, true);
-    sendZoneLabel(sub_event, partition, dummy);
+    sendZoneAttributes(sub_event, partition, dummy);
   }
 
   if ((HomeKit) && (event == 1 || event == 0))
   {
     char output[192];
-    DynamicJsonDocument homekitmsg(192);
+    JsonDocument homekitmsg;
     homekitmsg["zone"] = sub_event;
     dummy.trim();
     homekitmsg["zoneName"] = String(dummy);
@@ -159,7 +168,7 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
   if (SendAllE0events)
   {
     char outputMQ[320];
-    DynamicJsonDocument root(384);
+    JsonDocument root;
     root["DTofEvent"] = dtOFEvent;
     root["event"] = event;
     root["sub_event"] = sub_event;
@@ -189,8 +198,10 @@ void answer_E0(){
   {
     zlabel = paradoxLabelToUtf8(&inData[15], 16);
   }
-  char dateOfEvent[16];
-  sprintf(dateOfEvent, "%02d/%02d/%02d %02d:%02d", inData[2], inData[3], inData[4], inData[5], inData[6]);
+  // Room for any byte values (the date fields are 0-99), so a damaged frame can't overflow it
+  char dateOfEvent[32];
+  snprintf(dateOfEvent, sizeof(dateOfEvent), "%02d/%02d/%02d %02d:%02d", inData[2], inData[3], inData[4], inData[5],
+           inData[6]);
 
   processMessage(inData[7], inData[8], inData[9], zlabel, dateOfEvent);
   if (inData[7] == 48 && inData[8] == 3)

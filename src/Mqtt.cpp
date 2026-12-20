@@ -24,14 +24,6 @@ char Mqtt_Password[50];
 long lastReconnectAttempt = 0;
 void (*onMqttConnected)() = NULL;
 
-void SetupMqttServer()
-{
-  strcpy(Mqtt_ServerAddress, mqtt_server);
-  strcpy(Mqtt_ServerPort, mqtt_port);
-  strcpy(Mqtt_Username, mqtt_user);
-  strcpy(Mqtt_Password, mqtt_password);
-}
-
 void SetupMqttTopics()
 {
   sprintf(root_topicStatus, "%s/%s", Hostname, def_topicStatus);

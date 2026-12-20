@@ -76,10 +76,20 @@ PanelReply doLogin(const paradox::UserCode& code){
   sessionCodeKnown = false;
   logOnEventReceived = false;
   paradox::buildStartCommunication(data);
-  trc(F("sending command 0x5f to panel"));
 
-  writePanelFrame(data);
-  PanelReply startReply = readSerialQuick(0x00, PanelReplyTimeoutMs);
+  // The start frame carries no code: when the panel doesn't answer it, it is sent once more.
+  PanelReply startReply = ReplyTimeout;
+  for (int attempt = 1; attempt <= 2 && startReply == ReplyTimeout; attempt++)
+  {
+    if (attempt > 1)
+    {
+      trc(F("No reply to 0x5f command, trying once more"));
+      publishRawBytes("retry login", NULL, 0);
+    }
+    trc(F("sending command 0x5f to panel"));
+    writePanelFrame(data);
+    startReply = readSerialQuick(0x00, PanelReplyTimeoutMs);
+  }
   if (startReply != ReplyOk)
   {
     trc(F("No reply to 0x5f command"));
@@ -91,10 +101,12 @@ PanelReply doLogin(const paradox::UserCode& code){
   trc(F("got callback from 0x5f command"));
   rememberPanelInfo((const uint8_t*)inData);
   paradox::buildLogin(data1, (const uint8_t*)inData, code, USE6DigitCode);
-  // Never trace this frame: bytes 14-16 carry the user code.
+  // Never trace this frame: bytes 14-16 carry the user code. Sent once only, also when no reply comes: the panel
+  // may have rejected the code and its reply got lost, and every wrong code counts toward a keypad lockout.
   trc("sending command 0x00 to panel");
 
   writePanelFrame(data1);
+  paradox::wipeMemory(data1, sizeof(data1));  // the serial driver has its own copy
 
   PanelReply loginReply = readSerialQuick(0x10, PanelReplyTimeoutMs);
   if (loginReply == ReplyOk)
@@ -158,7 +170,7 @@ void PanelStatus0(){
   paradox::SystemStatus status;
   paradox::parseStatusBlock0((const uint8_t*)inData, status);
 
-  DynamicJsonDocument root(512);
+  JsonDocument root;
   root["Timer_Loss"] = String(status.timerLoss);
   root["PowerTrouble"] = String(status.powerTrouble);
   root["ACFailureTrouble"] = String(status.acFailure);
@@ -182,7 +194,7 @@ void PanelStatus0(){
   sprintf(topic, "%s/ZoneStatus", root_topicStatus);
   for (int first = 0; first < paradox::kZoneCount; first += 8)
   {
-    DynamicJsonDocument zoneJson(256);
+    JsonDocument zoneJson;
     for (int zone = first; zone < first + 8; zone++)
     {
       zoneJson["Z" + String(zone + 1)] = status.zoneOpen[zone] ? 1 : 0;
@@ -195,7 +207,7 @@ void PanelStatus0(){
 // Publish status/N/PanelStatus1 for one partition.
 static void publishPartitionStatus(int partition, const paradox::PartitionStatus& p)
 {
-  DynamicJsonDocument panelstatus1(256);
+  JsonDocument panelstatus1;
   char panelst[256];
   panelstatus1["Partition"] = partition;
   panelstatus1["Fire"] = p.fire;
@@ -250,7 +262,14 @@ void panelSetDate(){
   trc("sending setDate command to panel");
   writePanelFrame(data);
   PanelReply reply = readSerialQuick(0x30, PanelControlReplyTimeoutMs);
-  if (reply == ReplyTimeout)
+  if (reply == ReplyOk)
+  {
+    char status[80];
+    snprintf(status, sizeof(status), "{\"status\":\"Panel clock set\",\"time\":\"%04d-%02d-%02d %02d:%02d\"}",
+             timeinfo.tm_year + 1900, timeinfo.tm_mon + 1, timeinfo.tm_mday, timeinfo.tm_hour, timeinfo.tm_min);
+    sendMQTT(root_topicStatus, status, false);
+  }
+  else if (reply == ReplyTimeout)
   {
     sendMQTT(root_topicStatus, "{\"status\":\"No reply to setdate\"}", false);
   }

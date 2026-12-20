@@ -33,8 +33,8 @@ static int enabledZoneCount(){
 
 // Cache format: {"zones":[[zone number, type, partition, options], ...]}, enabled zones only.
 static void saveZoneDefinitions(){
-  DynamicJsonDocument json(2048);
-  JsonArray zones = json.createNestedArray("zones");
+  JsonDocument json;
+  JsonArray zones = json["zones"].to<JsonArray>();
   for (int zone = 0; zone < paradox::kZoneCount; zone++)
   {
     const paradox::ZoneDefinition& d = zoneDefinitions[zone];
@@ -42,7 +42,7 @@ static void saveZoneDefinitions(){
     {
       continue;
     }
-    JsonArray entry = zones.createNestedArray();
+    JsonArray entry = zones.add<JsonArray>();
     entry.add(zone + 1);
     entry.add(d.type);
     entry.add(d.partition);
@@ -70,7 +70,7 @@ void loadZoneDefinitions(){
   {
     return;
   }
-  DynamicJsonDocument json(2048);
+  JsonDocument json;
   DeserializationError error = deserializeJson(json, file);
   file.close();
   if (error)

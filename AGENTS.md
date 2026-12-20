@@ -19,15 +19,21 @@ ESP32 firmware (Arduino, PlatformIO) that talks to a Paradox alarm panel over it
 it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt32`.
 
 - `src/main.cpp`: `setup()` and `loop()`.
-- `src/main.h`: compile‑time config (`Hostname`, `TZ_INFO`, timing constants, `PanelRxBufferSize`, `PANEL_DEBUG`).
+- `src/main.h`: compile‑time config (`Hostname`, `TZ_INFO`, panel pins, timing constants, `PanelRxBufferSize`, `PANEL_DEBUG`).
 - `src/PanelLink`: serial frames to and from the panel. `src/PanelCommands`: login, status, control and set date.
   `src/PanelEvents`: panel events published on MQTT. `src/ArmState`: arm state for Home Assistant and HomeKit.
 - `src/CommandHandler`: messages on the in topic. `src/Mqtt`: broker connection and publishing.
-  `src/Network`: Wi‑Fi and the WiFiManager setup portal, saved settings, HTTP/SSDP/mDNS, OTA. `src/Log`: trace output.
+  `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table). `src/SetupPortal`: the WiFiManager
+  setup portal and pages added to it. `src/NetworkSetup`: Wi‑Fi and MQTT start‑up, HTTP/mDNS, OTA. `src/Log`: trace output.
 - `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
 - `lib/ParadoxProtocol`: frame layouts, status parsing, labels and command parsing, with no Arduino dependencies.
+  `lib/HassDiscovery`: Home Assistant discovery messages, also without Arduino dependencies.
 - `lib/Simple-Timer-Library-master`: vendored library.
-- `platformio.ini`: `espressif32@3.5.0` is pinned on purpose (newer cores break AsyncTCP‑esphome). Don't bump it.
+- `platformio.ini`: the platform is pinned to an exact version (`espressif32@9.0.0`, Arduino core 4.0). Update it only on
+  purpose, then check the core's changes that don't show as build errors (Arduino core 3 moved UART2's default pins, and
+  `WiFi.setHostname()` only works before the interface exists). `partitions.csv` is the flash layout (1.875 MB app slots).
+  Don't change it casually: OTA can't change a board's layout, so every board would need an erase and a USB flash.
+- Project headers must not share a name with a header of the core or its libraries (core 3 and later have `Network.h`).
 
 ## Build and flash
 
@@ -72,6 +78,7 @@ Check changes by running the tests, building both envs and testing on the device
   handles `Ex` event frames while it waits. `readFrame()` validates frames (checksum, resync).
 - Debug‑only code goes behind `#if PANEL_DEBUG`. The default build must behave the same apart from the extra output.
 - Keep timing values as named constants in `main.h`.
+- New portal settings go into the table in `BridgeSettings.cpp`, new portal pages through `addPortalPage()` (see `SetupPortal.h`).
 - Each commit must build on its own (`pio run` and `pio run -e debug`) and pass `pio test -e native`. One logical change per commit, message in the imperative.
 
 ## Git

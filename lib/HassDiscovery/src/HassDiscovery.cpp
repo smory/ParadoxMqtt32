@@ -11,8 +11,8 @@ void configTopic(char* out, size_t outSize, const char* prefix, const char* comp
 }
 
 static void addDevice(JsonDocument& doc, const Device& device) {
-  JsonObject dev = doc.createNestedObject("device");
-  JsonArray ids = dev.createNestedArray("identifiers");
+  JsonObject dev = doc["device"].to<JsonObject>();
+  JsonArray ids = dev["identifiers"].to<JsonArray>();
   ids.add(device.id);
   dev["name"] = device.name;
   dev["manufacturer"] = device.manufacturer;
@@ -50,7 +50,7 @@ static size_t finish(JsonDocument& doc, char* out, size_t outSize) {
 
 size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int zone,
                   const char* stateTopic, const char* attributesTopic, const char* deviceClass) {
-  StaticJsonDocument<1024> doc;
+  JsonDocument doc;
   char objectId[16];
   snprintf(objectId, sizeof(objectId), "zone%d", zone);
   char name[16];
@@ -71,9 +71,21 @@ size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device&
   return finish(doc, out, outSize);
 }
 
+size_t zoneAttributes(char* out, size_t outSize, const char* label, int zoneType, const char* typeName) {
+  JsonDocument doc;
+  doc["label"] = label;
+  if (zoneType >= 0) {
+    doc["zone_type"] = zoneType;
+    if (typeName != NULL) {
+      doc["zone_type_friendly"] = typeName;
+    }
+  }
+  return finish(doc, out, outSize);
+}
+
 size_t alarmPanelConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int partition,
                         const char* stateTopic, const char* commandTopic) {
-  StaticJsonDocument<1280> doc;
+  JsonDocument doc;
   char objectId[16];
   snprintf(objectId, sizeof(objectId), "partition%d", partition);
   char name[24];
@@ -99,7 +111,7 @@ size_t alarmPanelConfig(char* out, size_t outSize, const Bridge& bridge, const D
   doc["payload_arm_home"] = "stay";
   doc["payload_arm_away"] = "arm";
   doc["payload_arm_night"] = "sleep";
-  JsonArray features = doc.createNestedArray("supported_features");
+  JsonArray features = doc["supported_features"].to<JsonArray>();
   features.add("arm_home");
   features.add("arm_away");
   features.add("arm_night");
@@ -109,7 +121,7 @@ size_t alarmPanelConfig(char* out, size_t outSize, const Bridge& bridge, const D
 
 size_t armUserSensorConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device,
                            const char* stateTopic) {
-  StaticJsonDocument<1024> doc;
+  JsonDocument doc;
   char uniqueId[64];
   doc["name"] = "Last arm/disarm";
   doc["state_topic"] = stateTopic;
@@ -121,7 +133,7 @@ size_t armUserSensorConfig(char* out, size_t outSize, const Bridge& bridge, cons
 }
 
 size_t connectionConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device) {
-  StaticJsonDocument<768> doc;
+  JsonDocument doc;
   char uniqueId[64];
   doc["name"] = "Connection";
   doc["state_topic"] = bridge.availabilityTopic;

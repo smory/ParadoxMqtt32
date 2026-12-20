@@ -1,6 +1,7 @@
 #include "CommandHandler.h"
 
 #include <esp_wifi.h>
+#include <sys/time.h>
 
 #include "ArmState.h"
 #include "Log.h"
@@ -23,21 +24,40 @@ static QueuedMessage queuedMessages[InQueueLength];
 static int queueHead = 0;
 static int queueCount = 0;
 
+// Messages dropped while a command ran, reported once it has run. Not when they arrive: publishing lets the MQTT
+// client deliver the next message, which would be dropped and published in turn, a stack level deeper each time.
+static unsigned int droppedTooLong = 0;
+static unsigned int droppedQueueFull = 0;
+
+// The message being handled, copied out of the MQTT client's buffer (a message that fills that buffer leaves no
+// room for the terminating zero). Only one is handled at a time: RunningCommand queues the others.
+static char currentMessage[InMessageMaxLength + 1];
+
 // Zone definitions and discovery, after a command that ran in a session opened with its code
 static bool followUpPending = false;
 static bool zoneReadRequested = false;
 
+// setdate waits for the next full minute, so the panel clock ends up exact to about a second (see
+// paradox::setDateDelayMs). It waits here, before the login: other commands run meanwhile, and the panel can't end
+// the session during the wait. Its code stays in RAM until then (at most a minute) and is wiped after it ran.
+static bool setDatePending = false;
+static paradox::Command pendingSetDate;
+static unsigned long setDateQueuedAt = 0;
+static uint32_t setDateDelay = 0;
+static const time_t kClockSetAfter = 1700000000;  // earlier means NTP hasn't set the clock yet
+
+// Runs inside the MQTT client's callback: must not publish (see droppedTooLong).
 static void queueMessage(const byte* payload, unsigned int length){
   if (length > InMessageMaxLength)
   {
     trc(F("Command arrived while busy and is too long: dropped"));
-    sendMQTT(root_topicStatus, "{\"status\":\"Command too long, dropped\"}", false);
+    droppedTooLong++;
     return;
   }
   if (queueCount == InQueueLength)
   {
     trc(F("Command arrived while busy and the queue is full: dropped"));
-    sendMQTT(root_topicStatus, "{\"status\":\"Bridge busy, command dropped\"}", false);
+    droppedQueueFull++;
     return;
   }
   QueuedMessage& slot = queuedMessages[(queueHead + queueCount) % InQueueLength];
@@ -56,10 +76,30 @@ static bool takeQueuedMessage(char* out, unsigned int& length){
   QueuedMessage& slot = queuedMessages[queueHead];
   memcpy(out, slot.payload, slot.length);
   length = slot.length;
-  memset(&slot, 0, sizeof(slot));
+  paradox::wipeMemory(&slot, sizeof(slot));
   queueHead = (queueHead + 1) % InQueueLength;
   queueCount--;
   return true;
+}
+
+static bool hasDroppedMessages(){
+  return droppedTooLong > 0 || droppedQueueFull > 0;
+}
+
+// Publishes the drops counted since the last report. Publishing may deliver more messages.
+static void reportDroppedMessages(){
+  if (droppedTooLong > 0)
+  {
+    unsigned int count = droppedTooLong;
+    droppedTooLong = 0;
+    sendMQTT(root_topicStatus, "{\"status\":\"Command too long, dropped\",\"count\":" + String(count) + "}", false);
+  }
+  if (droppedQueueFull > 0)
+  {
+    unsigned int count = droppedQueueFull;
+    droppedQueueFull = 0;
+    sendMQTT(root_topicStatus, "{\"status\":\"Bridge busy, command dropped\",\"count\":" + String(count) + "}", false);
+  }
 }
 
 // "name=value" settings. Returns after handling one.
@@ -150,14 +190,10 @@ static void runPanelCommand(const paradox::Command& data){
   if (!PanelConnected)
   {
     trc(F("Panel not logged in"));
-    if (doLogin(data.code) == ReplyTimeout)
-    {
-      // Only when the panel didn't answer. A rejected code is never retried:
-      // repeated wrong codes can lock the keypad out.
-      trc(F("No reply to login, trying once more"));
-      publishRawBytes("retry login", NULL, 0);
-      doLogin(data.code);
-    }
+    // Never repeated, also not after a timeout: the panel may have rejected the code and its reply got lost (an
+    // event colliding with it), and every wrong code counts toward a keypad lockout. doLogin() repeats only the
+    // part without the code.
+    doLogin(data.code);
     trc(PanelConnected ? "Panel logged in" : "Panel login failed");
   }
 
@@ -249,15 +285,31 @@ static void runFollowUp(){
   }
 }
 
+static void scheduleSetDate(const paradox::Command& data){
+  struct timeval now;
+  gettimeofday(&now, NULL);
+  // Without NTP time there is no minute to wait for: run it now, and it reports the missing time.
+  uint32_t delayMs = now.tv_sec < kClockSetAfter ? 0 : paradox::setDateDelayMs(now.tv_sec, now.tv_usec / 1000);
+  pendingSetDate = data;
+  setDateQueuedAt = millis();
+  setDateDelay = delayMs;
+  setDatePending = true;
+  if (delayMs > 0)
+  {
+    sendMQTT(root_topicStatus, "{\"status\":\"Setting the panel clock at the next full minute\",\"in_ms\":" + String(delayMs) + "}", false);
+  }
+}
+
 // One in-topic message: a setting or a JSON command. payload has room for a terminating zero at [length].
 static void handleMessage(char* payload, unsigned int length){
   payload[length] = '\0';
 
-  // Never trace the payload: commands carry the user code.
-  String progEvent = String(payload);
-  if (progEvent.indexOf("=") > 0)
+  // Never trace the payload, and don't copy a command (a String would leave it in freed heap): commands carry
+  // the user code. Settings carry none.
+  const char* equals = strchr(payload, '=');
+  if (equals != NULL && equals != payload)
   {
-    handleSetting(progEvent);
+    handleSetting(String(payload));
     return;
   }
 
@@ -269,29 +321,80 @@ static void handleMessage(char* payload, unsigned int length){
     return;
   }
   trc(F("Json Data is ok "));
-  runPanelCommand(data);
+  if (!data.codeValid)
+  {
+    // Not even a login: a made-up code would count as a wrong one, toward a keypad lockout
+    trc(F("Command without a valid code, not run"));
+    sendMQTT(root_topicStatus, USE6DigitCode ? "{\"status\":\"Command not run: the code must have 6 digits\"}"
+                                             : "{\"status\":\"Command not run: the code must have 4 digits\"}",
+             false);
+  }
+  else if (data.command == paradox::kCmdSetDate)
+  {
+    scheduleSetDate(data);
+  }
+  else
+  {
+    runPanelCommand(data);
+  }
+  paradox::wipeMemory(&data, sizeof(data));
+}
+
+// The messages queued while a command ran, and the follow-up, until none are left. Reports the messages
+// dropped meanwhile. RunningCommand is set.
+static void runQueued(){
+  unsigned int messageLength;
+  do
+  {
+    reportDroppedMessages();  // may deliver more messages
+    while (takeQueuedMessage(currentMessage, messageLength))
+    {
+      handleMessage(currentMessage, messageLength);
+      paradox::wipeMemory(currentMessage, sizeof(currentMessage));
+      reportDroppedMessages();
+    }
+    runFollowUp();  // may deliver more messages
+  } while (queueCount > 0 || hasDroppedMessages());
 }
 
 void handleInMessage(byte* payload, unsigned int length) {
   if (RunningCommand)
   {
     queueMessage(payload, length);
+    // The client keeps its buffer: the code would stay in it until a later message overwrites it
+    paradox::wipeMemory(payload, length);
     return;
   }
   trc(F("Hey I got a callback "));
   RunningCommand = true;
-  handleMessage((char *)payload, length);
-
-  char message[InMessageMaxLength + 1];
-  unsigned int messageLength;
-  do
+  if (length > InMessageMaxLength)
   {
-    while (takeQueuedMessage(message, messageLength))
-    {
-      handleMessage(message, messageLength);
-      memset(message, 0, sizeof(message));
-    }
-    runFollowUp();  // may deliver more messages
-  } while (queueCount > 0);
+    trc(F("Command too long: dropped"));
+    droppedTooLong++;  // reported by runQueued()
+    paradox::wipeMemory(payload, length);
+  }
+  else
+  {
+    memcpy(currentMessage, payload, length);
+    paradox::wipeMemory(payload, length);
+    handleMessage(currentMessage, length);
+    paradox::wipeMemory(currentMessage, sizeof(currentMessage));
+  }
+  runQueued();
+  RunningCommand = false;
+}
+
+void runPendingCommands(){
+  if (!setDatePending || RunningCommand || millis() - setDateQueuedAt < setDateDelay)
+  {
+    return;
+  }
+  RunningCommand = true;
+  paradox::Command command = pendingSetDate;
+  paradox::wipeMemory(&pendingSetDate, sizeof(pendingSetDate));
+  setDatePending = false;
+  runPanelCommand(command);
+  paradox::wipeMemory(&command, sizeof(command));
+  runQueued();
   RunningCommand = false;
 }

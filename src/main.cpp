@@ -9,7 +9,9 @@
 //   CommandHandler messages on the in topic
 //   Discovery      Home Assistant MQTT discovery
 //   Mqtt           broker connection and publishing
-//   Network        Wi-Fi setup portal, saved settings, HTTP/SSDP/mDNS, OTA
+//   BridgeSettings settings the setup portal shows and /config.json keeps (MQTT broker)
+//   SetupPortal    WiFiManager setup portal: Wi-Fi, the settings, and pages added to it
+//   NetworkSetup   start-up of Wi-Fi and MQTT, HTTP/mDNS, OTA
 //   lib/ParadoxProtocol  frame layouts and parsing (unit tested: pio test -e native)
 #include <ArduinoOTA.h>
 #include <SimpleTimer.h>
@@ -17,11 +19,12 @@
 
 #include "main.h"
 #include "ArmState.h"
+#include "BridgeSettings.h"
 #include "CommandHandler.h"
 #include "Discovery.h"
 #include "Log.h"
 #include "Mqtt.h"
-#include "Network.h"
+#include "NetworkSetup.h"
 #include "PanelEvents.h"
 #include "PanelInfo.h"
 #include "PanelLink.h"
@@ -45,16 +48,16 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int length){
 }
 
 void setup() {
-  SetupMqttServer();
   SetupMqttTopics();
   pinMode(LED, OUTPUT);
 
+  // Before the Wi-Fi interface exists: later the hostname isn't applied to it any more
+  WiFi.setHostname(Hostname);
   WiFi.mode(WIFI_STA);
 
-  ParadoxSerial.begin(9600, SERIAL_8N1);
-  // Must come after begin() in Arduino core 1.0.6: it resizes the existing receive queue,
-  // and before begin() it does nothing.
+  // Must come before begin(): once the port runs, the receive buffer can't be resized.
   ParadoxSerial.setRxBufferSize(PanelRxBufferSize);
+  ParadoxSerial.begin(9600, SERIAL_8N1, PanelRxPin, PanelTxPin);
 
   Debug.begin(9600, SERIAL_8N1);
 
@@ -65,8 +68,8 @@ void setup() {
   trc(F("serial monitor is up"));
   serial_flush_buffer();
 
-  trc(F("Running MountFs"));
-  mountfs();
+  trc(F("Loading settings"));
+  loadSettings();
   loadZoneDefinitions();
   loadPanelInfo();
 
@@ -74,11 +77,7 @@ void setup() {
   client.setCallback(onMqttMessage);
   onMqttConnected = startDiscovery;
   setup_wifi();
-  StartSSDP();
-
-  if (WiFi.status() == WL_CONNECTED) {
-    WiFi.setHostname(Hostname);
-  }
+  startHttpAndMdns();
 
   setupOta();
   trc("Finnished wifi setup");
@@ -110,6 +109,7 @@ void loop() {
 
   HTTP.handleClient();
   handleMqttKeepAlive();
+  runPendingCommands();
   if (ArmStateRefresh > 0)
     timer.run();
 }

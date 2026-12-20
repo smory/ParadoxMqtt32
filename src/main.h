@@ -16,12 +16,18 @@
 #define firmware FIRMWARE_VERSION
 
 // Defaults for the MQTT broker. The values saved from the setup portal (/config.json) replace them.
-#define mqtt_server       "192.168.2.230"
+// All settings the portal shows are listed in BridgeSettings.cpp. The server is empty, so the portal asks for it.
+#define mqtt_server       ""
 #define mqtt_port         "1883"
 #define mqtt_user         ""
 #define mqtt_password     ""
 
 #define Hostname          "paradox32CTL" //not more than 15
+
+// Setup portal (see SetupPortal.h): the access point <Hostname> with this password, page http://192.168.4.1.
+// When it isn't used for PortalTimeoutSeconds, the board restarts and tries the saved Wi-Fi again.
+#define PortalPassword "configParadox32"
+#define PortalTimeoutSeconds 180
 
 // Local time zone for the setdate command, as a POSIX TZ string, so daylight saving time is handled.
 // Central Europe: "CET-1CEST,M3.5.0,M10.5.0/3". UK: "GMT0BST,M3.5.0/1,M10.5.0". US Eastern: "EST5EDT,M3.2.0,M11.1.0".
@@ -29,6 +35,11 @@
 const char* const ntpServer = "pool.ntp.org";
 
 #define MessageLength paradox::kFrameLength
+
+// Panel serial port (UART2) pins: the ESP32 DevKit's RX2 and TX2. Always passed to begin(): Arduino core 3 and
+// later default UART2 to GPIO4 and GPIO25 instead.
+#define PanelRxPin 16
+#define PanelTxPin 17
 
 // Receive buffer for the panel serial port. 1024 bytes hold about 1 s of panel data at 9600 baud
 // (960 bytes/s), so short Wi-Fi or MQTT stalls in the main loop don't drop panel bytes. Core default: 256.
@@ -87,9 +98,10 @@ const bool UseHassDiscovery = 1;
 #define MqttBufferSize 1536
 
 // Messages on the in topic that arrive while a command runs wait in a queue and run in order after it.
-// A command is about 60 bytes; longer messages and messages beyond a full queue are dropped with a status message.
+// A command is about 60 bytes. Longer messages than InMessageMaxLength (the JSON parser reads no more anyway) and
+// messages beyond a full queue are dropped; the status topic reports them once the running command is done.
 #define InQueueLength 4
-#define InMessageMaxLength 192
+#define InMessageMaxLength 256
 
 // Settings that commands on the in topic can change at runtime (defined in main.cpp):
 // trace=1/0 (trace output on the USB serial port, default off), ota=1/0 (default on), and

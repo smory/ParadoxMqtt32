@@ -32,7 +32,8 @@ void writePanelFrame(const byte* frame);
 // With expectedByte3 / expectedByte2 >= 0, a reply counts only if its byte 3 / byte 2 matches (the memory
 // address of a status or memory read), so a late reply to an earlier request isn't taken for this one.
 // ReplyOk: the reply is in inData. ReplyError: the panel answered with an error (0x7x, kept in inData).
-// ReplyTimeout: nothing within timeoutMs (inData cleared), so a silent panel cannot hang the main loop.
+// ReplyTimeout: no reply within timeoutMs (inData cleared), so a silent panel cannot hang the main loop. Frames
+// received before then are all read first, also when handling events made the wait longer.
 PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expectedByte3 = -1, int expectedByte2 = -1);
 
 // Wait 1 s, then drop everything the panel has sent and restart frame reading.

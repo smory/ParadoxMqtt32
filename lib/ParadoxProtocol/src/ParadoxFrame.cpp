@@ -92,4 +92,12 @@ void buildSetDate(uint8_t* frame, int year, int month, int day, int hour, int mi
   finishRequest(frame);
 }
 
+uint32_t setDateDelayMs(uint32_t seconds, uint32_t milliseconds) {
+  uint32_t intoMinute = (seconds % 60) * 1000 + milliseconds % 1000;
+  if (intoMinute < kSetDateSlackMs) {
+    return 0;
+  }
+  return 60000 - intoMinute;
+}
+
 }  // namespace paradox
