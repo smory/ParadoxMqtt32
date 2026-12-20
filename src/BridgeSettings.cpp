@@ -10,11 +10,11 @@ static const char* const kConfigFile = "/config.json";
 
 // The settings, in the order the portal shows them. The defaults are in main.h.
 static const BridgeSetting kSettings[] = {
-  // key            label             default        value               size                        required  input attributes
-  {"mqtt_server",   "MQTT server",    mqtt_server,   Mqtt_ServerAddress, sizeof(Mqtt_ServerAddress), true,     NULL},
-  {"mqtt_port",     "MQTT port",      mqtt_port,     Mqtt_ServerPort,    sizeof(Mqtt_ServerPort),    true,     NULL},
-  {"mqtt_user",     "MQTT user name", mqtt_user,     Mqtt_Username,      sizeof(Mqtt_Username),      false,    NULL},
-  {"mqtt_password", "MQTT password",  mqtt_password, Mqtt_Password,      sizeof(Mqtt_Password),      false,    "type='password'"},
+  // key            label             default        value               size                        required type             attributes
+  {"mqtt_server",   "MQTT server",    mqtt_server,   Mqtt_ServerAddress, sizeof(Mqtt_ServerAddress), true,    SettingText,     NULL},
+  {"mqtt_port",     "MQTT port",      mqtt_port,     Mqtt_ServerPort,    sizeof(Mqtt_ServerPort),    true,    SettingText,     NULL},
+  {"mqtt_user",     "MQTT user name", mqtt_user,     Mqtt_Username,      sizeof(Mqtt_Username),      false,   SettingText,     NULL},
+  {"mqtt_password", "MQTT password",  mqtt_password, Mqtt_Password,      sizeof(Mqtt_Password),      false,   SettingPassword, NULL},
 };
 
 size_t settingCount(){

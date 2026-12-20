@@ -8,6 +8,12 @@
 
 #include <stddef.h>
 
+// How the portal shows a setting.
+enum SettingType {
+  SettingText,
+  SettingPassword,  // hidden while typing, with a Show Password checkbox
+};
+
 struct BridgeSetting {
   const char* key;              // name in /config.json and in the portal form (letters, digits and _ only).
                                 // Never rename one: /config.json files on the boards use it.
@@ -16,8 +22,9 @@ struct BridgeSetting {
   char* value;                  // the current value: a buffer of size bytes
   size_t size;
   bool required;                // the setup portal opens while it is empty
-  const char* inputAttributes;  // extra attributes for the portal's input field, for example "type='password'";
-                                // NULL for a text field
+  SettingType type;
+  const char* inputAttributes;  // extra attributes for the portal's input field, for example "placeholder='1883'";
+                                // NULL for none
 };
 
 // The settings, in the order the portal shows them.

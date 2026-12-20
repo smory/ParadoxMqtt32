@@ -83,19 +83,50 @@ static String pagesMenuHtml(){
   return html;
 }
 
+// A Show Password checkbox for the password field with this id, like the one WiFiManager has for the Wi-Fi password.
+static String showPasswordHtml(const char* id){
+  String html = "<input type='checkbox' id='";
+  html += id;
+  html += "_show' onclick=\"var x=document.getElementById('";
+  html += id;
+  html += "');x.type=x.type==='password'?'text':'password'\"> <label for='";
+  html += id;
+  html += "_show'>Show Password</label><br/>";
+  return html;
+}
+
 void joinWifi(){
-  // A field per setting, with its current value. Declared before the portal, so they outlive it.
-  std::vector<std::unique_ptr<WiFiManagerParameter>> fields;
+  // Everything the portal's fields point to is declared before the portal, so it outlives it.
+  size_t count = settingCount();
+  std::unique_ptr<String[]> attributes(new String[count]);
+  std::unique_ptr<String[]> afterField(new String[count]);
+  std::vector<std::unique_ptr<WiFiManagerParameter>> fields;      // one per setting, with its current value
+  std::vector<std::unique_ptr<WiFiManagerParameter>> fieldExtras; // HTML after a field
   String menuHtml = pagesMenuHtml();
   BridgePortal portal;
   activePortal = &portal;
 
-  for (size_t i = 0; i < settingCount(); i++)
+  for (size_t i = 0; i < count; i++)
   {
     const BridgeSetting& setting = settingAt(i);
-    const char* attributes = setting.inputAttributes != NULL ? setting.inputAttributes : "";
-    fields.emplace_back(new WiFiManagerParameter(setting.key, setting.label, setting.value, setting.size - 1, attributes));
+    if (setting.type == SettingPassword)
+    {
+      attributes[i] = "type='password' ";
+    }
+    if (setting.inputAttributes != NULL)
+    {
+      attributes[i] += setting.inputAttributes;
+    }
+    fields.emplace_back(
+        new WiFiManagerParameter(setting.key, setting.label, setting.value, setting.size - 1, attributes[i].c_str()));
     portal.addParameter(fields.back().get());
+
+    if (setting.type == SettingPassword)
+    {
+      afterField[i] = showPasswordHtml(setting.key);
+      fieldExtras.emplace_back(new WiFiManagerParameter(afterField[i].c_str()));
+      portal.addParameter(fieldExtras.back().get());
+    }
   }
 
   shouldSaveSettings = false;
@@ -138,7 +169,7 @@ void joinWifi(){
   }
   trc(F("connected...yeey :)"));
 
-  for (size_t i = 0; i < settingCount(); i++)
+  for (size_t i = 0; i < count; i++)
   {
     const BridgeSetting& setting = settingAt(i);
     strlcpy(setting.value, fields[i]->getValue(), setting.size);

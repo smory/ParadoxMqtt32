@@ -234,8 +234,9 @@ Otherwise it behaves like the normal build.
 ### Adding to the setup portal
 
 - **A setting:** give it a buffer (a `char` array) and add one line to `kSettings` in `src/BridgeSettings.cpp`: its
-  key in `/config.json`, label, default, buffer, whether the portal must open while it is empty, and extra input
-  attributes (for example `type='password'`). The portal shows a field for it and saves it in `/config.json`.
+  key in `/config.json`, label, default, buffer, whether the portal must open while it is empty, its type
+  (`SettingText`, or `SettingPassword` for a hidden field with a Show Password checkbox) and extra input attributes
+  (for example `placeholder='1883'`). The portal shows a field for it and saves it in `/config.json`.
   Never rename a key: the files on the boards use it.
 - **A page:** register a handler with `addPortalPage("/path", "Title", handler)` before `setup_wifi()` runs. The page
   gets a button in the portal menu; `sendPortalPage()` answers in the portal's style. See `src/SetupPortal.h`.
