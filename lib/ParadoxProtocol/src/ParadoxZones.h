@@ -42,6 +42,11 @@ uint16_t zoneDefinitionReadAddress(int index);
 // Parse the kZoneDefinitionsBytes bytes of zone definitions (the data of the reads, in order).
 void parseZoneDefinitions(const uint8_t* data, ZoneDefinition out[kZoneCount]);
 
+// The zone type's name as Paradox's MG5050 installation guide gives it, for example "Instant (Sleep/Full Arm)":
+// how the zone alarms and in which arm modes it is armed (without a mode: in all of them). NULL for a type the
+// guide doesn't list.
+const char* zoneTypeName(uint8_t type);
+
 // Home Assistant binary_sensor device class for a zone type, or NULL when the type doesn't tell
 // (delay, instant and follow zones can be doors, windows or motion sensors).
 const char* zoneDeviceClass(uint8_t type);

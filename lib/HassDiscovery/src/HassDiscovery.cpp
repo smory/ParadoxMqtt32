@@ -71,6 +71,18 @@ size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device&
   return finish(doc, out, outSize);
 }
 
+size_t zoneAttributes(char* out, size_t outSize, const char* label, int zoneType, const char* typeName) {
+  JsonDocument doc;
+  doc["label"] = label;
+  if (zoneType >= 0) {
+    doc["zone_type"] = zoneType;
+    if (typeName != NULL) {
+      doc["zone_type_friendly"] = typeName;
+    }
+  }
+  return finish(doc, out, outSize);
+}
+
 size_t alarmPanelConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int partition,
                         const char* stateTopic, const char* commandTopic) {
   JsonDocument doc;

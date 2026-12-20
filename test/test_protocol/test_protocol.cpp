@@ -343,6 +343,19 @@ static void test_zone_definitions() {
   TEST_ASSERT_EQUAL_STRING("moisture", zoneDeviceClass(kZoneWater24h));
   TEST_ASSERT_NULL(zoneDeviceClass(1));
   TEST_ASSERT_NULL(zoneDeviceClass(8));
+
+  TEST_ASSERT_EQUAL_STRING("Disabled", zoneTypeName(kZoneDisabled));
+  TEST_ASSERT_EQUAL_STRING("Entry Delay 1", zoneTypeName(1));
+  TEST_ASSERT_EQUAL_STRING("Follow (Sleep/Full Arm)", zoneTypeName(6));
+  TEST_ASSERT_EQUAL_STRING("Instant", zoneTypeName(8));
+  TEST_ASSERT_EQUAL_STRING("Instant (Full Arm)", zoneTypeName(10));
+  TEST_ASSERT_EQUAL_STRING("Instant Fire", zoneTypeName(kZoneInstantFire));
+  TEST_ASSERT_EQUAL_STRING("24Hr. Panic", zoneTypeName(kZonePanic24h));
+  TEST_ASSERT_EQUAL_STRING("Instant No Pre-Alarm", zoneTypeName(23));
+  TEST_ASSERT_EQUAL_STRING("Keyswitch Momentary", zoneTypeName(26));
+  TEST_ASSERT_NULL(zoneTypeName(27));
+  TEST_ASSERT_NULL(zoneTypeName(33));
+  TEST_ASSERT_NULL(zoneTypeName(255));
 }
 
 int main() {

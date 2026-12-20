@@ -35,6 +35,11 @@ void configTopic(char* out, size_t outSize, const char* prefix, const char* comp
 size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int zone,
                   const char* stateTopic, const char* attributesTopic, const char* deviceClass);
 
+// Attributes of a zone, for the attributesTopic of zoneConfig():
+// {"label":"<zone label>","zone_type":9,"zone_type_friendly":"Instant (Sleep/Full Arm)"}. zoneType is negative
+// while the zone definitions aren't known (label only); typeName may be NULL (no zone_type_friendly).
+size_t zoneAttributes(char* out, size_t outSize, const char* label, int zoneType, const char* typeName);
+
 // Alarm control panel for a partition. Home Assistant asks for the code on every arm and disarm and sends
 // {"password":"<code>","Command":"<action>","Subcommand":"<partition>"} to commandTopic; the panel checks the
 // code. The firmware's "pending" (exit delay) shows as "arming".

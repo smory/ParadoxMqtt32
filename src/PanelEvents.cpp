@@ -2,11 +2,14 @@
 
 #include <ParadoxEvents.h>
 
+#include <HassDiscovery.h>
+
 #include "ArmState.h"
 #include "Log.h"
 #include "Mqtt.h"
 #include "PanelCommands.h"
 #include "PanelLink.h"
+#include "Zones.h"
 
 static void sendACFail(bool acfailure)
 {
@@ -19,40 +22,46 @@ static void sendACFail(bool acfailure)
   sendCharMQTT(topic, doc, false);
 }
 
-// Hash of the label last published per zone (0 = none yet since boot), so a label goes out once per boot
-// and again only when it changes.
-static uint32_t publishedLabelHash[paradox::kZoneCount + 1];
+// Hash of the attributes last published per zone (0 = none yet since boot), so they go out once per boot and
+// again only when the label or the zone type changes.
+static uint32_t publishedAttributesHash[paradox::kZoneCount + 1];
 
-static uint32_t labelHash(const String& label){
-  uint32_t hash = 2166136261u;  // FNV-1a
+static uint32_t attributesHash(const String& label, int zoneType){
+  uint32_t hash = 2166136261u;  // FNV-1a over the label and the zone type
   for (unsigned int i = 0; i < label.length(); i++)
   {
     hash ^= (uint8_t)label[i];
     hash *= 16777619u;
   }
+  hash ^= (uint32_t)(zoneType + 1);  // 0 while the type isn't known
+  hash *= 16777619u;
   return hash == 0 ? 1 : hash;
 }
 
-// Publish a zone's label as its Home Assistant attributes, retained: {"label":"<zone label>"}
-static void sendZoneLabel(byte zone, byte partition, String label){
+// Publish a zone's label, and its type once the zone definitions are known, as its Home Assistant attributes,
+// retained (hass::zoneAttributes()). The label comes only with events, so this is the one place that publishes them.
+static void sendZoneAttributes(byte zone, byte partition, String label){
   label.trim();
   if (zone < 1 || zone > paradox::kZoneCount || label.length() == 0)
   {
     return;
   }
-  uint32_t hash = labelHash(label);
-  if (publishedLabelHash[zone] == hash)
+  int zoneType = zoneDefinitionsKnown() ? zoneDefinitions[zone - 1].type : -1;
+  uint32_t hash = attributesHash(label, zoneType);
+  if (publishedAttributesHash[zone] == hash)
+  {
+    return;
+  }
+  char output[192];
+  if (hass::zoneAttributes(output, sizeof(output), label.c_str(), zoneType,
+                           zoneType >= 0 ? paradox::zoneTypeName(zoneType) : NULL) == 0)
   {
     return;
   }
   char topic[96];
   hassZoneTopic(topic, sizeof(topic), partition, zone, "/attributes");
-  JsonDocument json;
-  json["label"] = label;
-  char output[96];
-  serializeJson(json, output);
   sendCharMQTT(topic, output, true);
-  publishedLabelHash[zone] = hash;
+  publishedAttributesHash[zone] = hash;
 }
 
 // Who armed or disarmed: events 29 and 31-33 carry the user number (sub-event) and the user's label;
@@ -134,7 +143,7 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
     hassZoneTopic(ZoneTopic, sizeof(ZoneTopic), partition, sub_event, "");
     String zonestatus = event == 1 ? "ON" : "OFF";
     sendMQTT(ZoneTopic, zonestatus, true);
-    sendZoneLabel(sub_event, partition, dummy);
+    sendZoneAttributes(sub_event, partition, dummy);
   }
 
   if ((HomeKit) && (event == 1 || event == 0))
