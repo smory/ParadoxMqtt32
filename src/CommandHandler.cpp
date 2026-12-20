@@ -24,6 +24,11 @@ static QueuedMessage queuedMessages[InQueueLength];
 static int queueHead = 0;
 static int queueCount = 0;
 
+// Messages dropped while a command ran, reported once it has run. Not when they arrive: publishing lets the MQTT
+// client deliver the next message, which would be dropped and published in turn, a stack level deeper each time.
+static unsigned int droppedTooLong = 0;
+static unsigned int droppedQueueFull = 0;
+
 // Zone definitions and discovery, after a command that ran in a session opened with its code
 static bool followUpPending = false;
 static bool zoneReadRequested = false;
@@ -37,17 +42,18 @@ static unsigned long setDateQueuedAt = 0;
 static uint32_t setDateDelay = 0;
 static const time_t kClockSetAfter = 1700000000;  // earlier means NTP hasn't set the clock yet
 
+// Runs inside the MQTT client's callback: must not publish (see droppedTooLong).
 static void queueMessage(const byte* payload, unsigned int length){
   if (length > InMessageMaxLength)
   {
     trc(F("Command arrived while busy and is too long: dropped"));
-    sendMQTT(root_topicStatus, "{\"status\":\"Command too long, dropped\"}", false);
+    droppedTooLong++;
     return;
   }
   if (queueCount == InQueueLength)
   {
     trc(F("Command arrived while busy and the queue is full: dropped"));
-    sendMQTT(root_topicStatus, "{\"status\":\"Bridge busy, command dropped\"}", false);
+    droppedQueueFull++;
     return;
   }
   QueuedMessage& slot = queuedMessages[(queueHead + queueCount) % InQueueLength];
@@ -70,6 +76,26 @@ static bool takeQueuedMessage(char* out, unsigned int& length){
   queueHead = (queueHead + 1) % InQueueLength;
   queueCount--;
   return true;
+}
+
+static bool hasDroppedMessages(){
+  return droppedTooLong > 0 || droppedQueueFull > 0;
+}
+
+// Publishes the drops counted since the last report. Publishing may deliver more messages.
+static void reportDroppedMessages(){
+  if (droppedTooLong > 0)
+  {
+    unsigned int count = droppedTooLong;
+    droppedTooLong = 0;
+    sendMQTT(root_topicStatus, "{\"status\":\"Command too long, dropped\",\"count\":" + String(count) + "}", false);
+  }
+  if (droppedQueueFull > 0)
+  {
+    unsigned int count = droppedQueueFull;
+    droppedQueueFull = 0;
+    sendMQTT(root_topicStatus, "{\"status\":\"Bridge busy, command dropped\",\"count\":" + String(count) + "}", false);
+  }
 }
 
 // "name=value" settings. Returns after handling one.
@@ -308,19 +334,22 @@ static void handleMessage(char* payload, unsigned int length){
   }
 }
 
-// The messages queued while a command ran, and the follow-up, until none are left. RunningCommand is set.
+// The messages queued while a command ran, and the follow-up, until none are left. Reports the messages
+// dropped meanwhile. RunningCommand is set.
 static void runQueued(){
   char message[InMessageMaxLength + 1];
   unsigned int messageLength;
   do
   {
+    reportDroppedMessages();  // may deliver more messages
     while (takeQueuedMessage(message, messageLength))
     {
       handleMessage(message, messageLength);
       memset(message, 0, sizeof(message));
+      reportDroppedMessages();
     }
     runFollowUp();  // may deliver more messages
-  } while (queueCount > 0);
+  } while (queueCount > 0 || hasDroppedMessages());
 }
 
 void handleInMessage(byte* payload, unsigned int length) {

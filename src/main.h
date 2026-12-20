@@ -98,7 +98,8 @@ const bool UseHassDiscovery = 1;
 #define MqttBufferSize 1536
 
 // Messages on the in topic that arrive while a command runs wait in a queue and run in order after it.
-// A command is about 60 bytes; longer messages and messages beyond a full queue are dropped with a status message.
+// A command is about 60 bytes; longer messages and messages beyond a full queue are dropped. The status topic
+// reports them once the running command is done.
 #define InQueueLength 4
 #define InMessageMaxLength 192
 
