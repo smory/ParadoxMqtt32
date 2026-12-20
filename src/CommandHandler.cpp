@@ -76,7 +76,7 @@ static bool takeQueuedMessage(char* out, unsigned int& length){
   QueuedMessage& slot = queuedMessages[queueHead];
   memcpy(out, slot.payload, slot.length);
   length = slot.length;
-  memset(&slot, 0, sizeof(slot));
+  paradox::wipeMemory(&slot, sizeof(slot));
   queueHead = (queueHead + 1) % InQueueLength;
   queueCount--;
   return true;
@@ -304,11 +304,12 @@ static void scheduleSetDate(const paradox::Command& data){
 static void handleMessage(char* payload, unsigned int length){
   payload[length] = '\0';
 
-  // Never trace the payload: commands carry the user code.
-  String progEvent = String(payload);
-  if (progEvent.indexOf("=") > 0)
+  // Never trace the payload, and don't copy a command (a String would leave it in freed heap): commands carry
+  // the user code. Settings carry none.
+  const char* equals = strchr(payload, '=');
+  if (equals != NULL && equals != payload)
   {
-    handleSetting(progEvent);
+    handleSetting(String(payload));
     return;
   }
 
@@ -336,6 +337,7 @@ static void handleMessage(char* payload, unsigned int length){
   {
     runPanelCommand(data);
   }
+  paradox::wipeMemory(&data, sizeof(data));
 }
 
 // The messages queued while a command ran, and the follow-up, until none are left. Reports the messages
@@ -348,7 +350,7 @@ static void runQueued(){
     while (takeQueuedMessage(currentMessage, messageLength))
     {
       handleMessage(currentMessage, messageLength);
-      memset(currentMessage, 0, sizeof(currentMessage));
+      paradox::wipeMemory(currentMessage, sizeof(currentMessage));
       reportDroppedMessages();
     }
     runFollowUp();  // may deliver more messages
@@ -359,6 +361,8 @@ void handleInMessage(byte* payload, unsigned int length) {
   if (RunningCommand)
   {
     queueMessage(payload, length);
+    // The client keeps its buffer: the code would stay in it until a later message overwrites it
+    paradox::wipeMemory(payload, length);
     return;
   }
   trc(F("Hey I got a callback "));
@@ -367,12 +371,14 @@ void handleInMessage(byte* payload, unsigned int length) {
   {
     trc(F("Command too long: dropped"));
     droppedTooLong++;  // reported by runQueued()
+    paradox::wipeMemory(payload, length);
   }
   else
   {
     memcpy(currentMessage, payload, length);
+    paradox::wipeMemory(payload, length);
     handleMessage(currentMessage, length);
-    memset(currentMessage, 0, sizeof(currentMessage));
+    paradox::wipeMemory(currentMessage, sizeof(currentMessage));
   }
   runQueued();
   RunningCommand = false;
@@ -385,10 +391,10 @@ void runPendingCommands(){
   }
   RunningCommand = true;
   paradox::Command command = pendingSetDate;
-  memset(&pendingSetDate, 0, sizeof(pendingSetDate));
+  paradox::wipeMemory(&pendingSetDate, sizeof(pendingSetDate));
   setDatePending = false;
   runPanelCommand(command);
-  memset(&command, 0, sizeof(command));
+  paradox::wipeMemory(&command, sizeof(command));
   runQueued();
   RunningCommand = false;
 }

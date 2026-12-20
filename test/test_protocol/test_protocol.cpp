@@ -171,6 +171,14 @@ static void test_user_code_validation() {
   TEST_ASSERT_FALSE(isValidUserCode("-123", false));
 }
 
+static void test_wipe_memory() {
+  char code[] = "1234";
+  wipeMemory(code, sizeof(code));
+  for (size_t i = 0; i < sizeof(code); i++) {
+    TEST_ASSERT_EQUAL_HEX8(0, code[i]);
+  }
+}
+
 static void test_command_names_and_subcommands() {
   TEST_ASSERT_EQUAL_HEX8(kCmdFullArm, commandFromName("ARM"));
   TEST_ASSERT_EQUAL_HEX8(kCmdDisarm, commandFromName("Disarm"));
@@ -349,6 +357,7 @@ int main() {
   RUN_TEST(test_label_to_utf8);
   RUN_TEST(test_user_code);
   RUN_TEST(test_user_code_validation);
+  RUN_TEST(test_wipe_memory);
   RUN_TEST(test_command_names_and_subcommands);
   RUN_TEST(test_command_json);
   RUN_TEST(test_status_blocks);

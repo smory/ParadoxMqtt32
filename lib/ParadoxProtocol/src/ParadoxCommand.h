@@ -38,6 +38,9 @@ UserCode parseUserCode(const char* password, bool sixDigitCode);
 // would reach the panel as a made-up code and count as a wrong one.
 bool isValidUserCode(const char* password, bool sixDigitCode);
 
+// Clear memory that held a code. Unlike memset(), the compiler can't drop it when the memory isn't read again.
+void wipeMemory(void* data, size_t size);
+
 // Subcommand as a number: up to 3 characters, decimal, or hex/octal with a 0x/0 prefix.
 uint8_t parseSubcommand(const char* text);
 

@@ -106,6 +106,7 @@ PanelReply doLogin(const paradox::UserCode& code){
   trc("sending command 0x00 to panel");
 
   writePanelFrame(data1);
+  paradox::wipeMemory(data1, sizeof(data1));  // the serial driver has its own copy
 
   PanelReply loginReply = readSerialQuick(0x10, PanelReplyTimeoutMs);
   if (loginReply == ReplyOk)

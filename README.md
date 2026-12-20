@@ -268,7 +268,7 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
 - Security: the code of every command is checked by the panel (before, any code worked while a session was open),
   commands without a valid code never reach the panel, and the frame with the code is never sent twice; the MQTT
   password is no longer written to the panel's serial bus or shown in the setup portal; codes are never printed in
-  trace output.
+  trace output and are cleared from memory after use.
 - Voltages in volts, and the battery and DC raw levels fixed (they were swapped).
 - Reliable panel communication: checked frames with resync, events handled while waiting for a reply, no command
   sent while the panel is sending, timeouts instead of hangs, a larger receive buffer, retry for status reads,

@@ -26,7 +26,7 @@ class WipingAllocator : public ArduinoJson::Allocator {
       return;
     }
     Header* block = static_cast<Header*>(ptr) - 1;
-    wipe(block, sizeof(Header) + block->size);
+    wipeMemory(block, sizeof(Header) + block->size);
     free(block);
   }
 
@@ -50,14 +50,14 @@ class WipingAllocator : public ArduinoJson::Allocator {
     size_t size;
     max_align_t align;  // keeps the block that follows aligned like malloc()'s
   };
-
-  static void wipe(void* ptr, size_t size) {
-    volatile uint8_t* bytes = static_cast<volatile uint8_t*>(ptr);
-    while (size-- > 0) {
-      *bytes++ = 0;
-    }
-  }
 };
+
+void wipeMemory(void* data, size_t size) {
+  volatile uint8_t* bytes = static_cast<volatile uint8_t*>(data);
+  while (size-- > 0) {
+    *bytes++ = 0;
+  }
+}
 
 // A key that is present, also with a null value (what containsKey() did before ArduinoJson 7).
 static bool hasKey(JsonDocument& doc, const char* key) {
@@ -104,6 +104,7 @@ static uint8_t codePair(const char* password, size_t offset) {
     pair[i] = password[offset + i];
   }
   unsigned long value = strtoul(pair, NULL, 16);
+  wipeMemory(pair, sizeof(pair));
   if (value < 10) {
     value += 160;
   }
@@ -188,7 +189,7 @@ bool parseCommandJson(const char* payload, size_t length, bool sixDigitCode, Com
   out.subcommand = parseSubcommand(subcommand);
 
   // Don't leave the code on the stack longer than needed
-  memset(password, 0, sizeof(password));
+  wipeMemory(password, sizeof(password));
   return true;
 }
 
