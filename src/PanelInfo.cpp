@@ -30,7 +30,7 @@ void loadPanelInfo(){
   {
     return;
   }
-  DynamicJsonDocument json(256);
+  JsonDocument json;
   DeserializationError error = deserializeJson(json, file);
   file.close();
   if (error)
@@ -56,7 +56,7 @@ void rememberPanelInfo(const uint8_t* startReply){
   known = true;
   changed = true;
 
-  DynamicJsonDocument json(256);
+  JsonDocument json;
   json["product"] = info.productId;
   json["version"] = info.version;
   json["revision"] = info.revision;

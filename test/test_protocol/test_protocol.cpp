@@ -189,6 +189,19 @@ static void test_command_json() {
   TEST_ASSERT_EQUAL(0, c.subcommand);
   TEST_ASSERT_EQUAL_HEX8(0xA0, c.code.bytes[0]);  // no password
 
+  // A key with a null value still counts: here the HomeKit state (null) wins over "Command"
+  char json4[] = "{\"Command\":\"arm\",\"SecuritySystemTargetState\":null}";
+  TEST_ASSERT_TRUE(parseCommandJson(json4, strlen(json4), false, c));
+  TEST_ASSERT_EQUAL_HEX8(kCmdNone, c.command);
+
+  // The payload isn't changed
+  char json5[] = "{\"password\":\"1234\",\"Command\":\"arm\"}";
+  char copy[sizeof(json5)];
+  memcpy(copy, json5, sizeof(json5));
+  TEST_ASSERT_TRUE(parseCommandJson(json5, strlen(json5), false, c));
+  TEST_ASSERT_EQUAL_STRING(copy, json5);
+  TEST_ASSERT_EQUAL_HEX8(kCmdFullArm, c.command);
+
   char bad[] = "{\"password\":";
   TEST_ASSERT_FALSE(parseCommandJson(bad, strlen(bad), false, c));
 }

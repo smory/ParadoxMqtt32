@@ -101,7 +101,7 @@ void sendHomeBridgeState(int _partition, SecuritySystemStates _SystemState, Secu
 {
   char output[256];
   char topic[100];
-  DynamicJsonDocument root(128);
+  JsonDocument root;
   String characteristic = _SystemState == SecuritySystemStates::SecuritySystemCurrentState ? "SecuritySystemCurrentState" : "SecuritySystemTargetState";
   root[characteristic] = _SystemCurrentState;
 

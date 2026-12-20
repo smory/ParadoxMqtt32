@@ -48,8 +48,8 @@ struct Command {
 
 // Parse a JSON command (at most 256 bytes are read). "SecuritySystemTargetState" (HomeKit) wins over
 // "Command"; a missing "Subcommand" is 0. False when the JSON can't be parsed.
-// The payload is parsed in place (ArduinoJson zero-copy mode), so it gets modified.
-bool parseCommandJson(char* payload, size_t length, bool sixDigitCode, Command& out);
+// The payload isn't changed. The copies the parser makes (the code among them) are cleared before they are freed.
+bool parseCommandJson(const char* payload, size_t length, bool sixDigitCode, Command& out);
 
 }  // namespace paradox
 

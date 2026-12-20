@@ -10,7 +10,7 @@
 
 static void sendACFail(bool acfailure)
 {
-  DynamicJsonDocument json(64);
+  JsonDocument json;
   char doc[64];
   json["ACfailure"] = acfailure;
   char topic[128];
@@ -47,7 +47,7 @@ static void sendZoneLabel(byte zone, byte partition, String label){
   }
   char topic[96];
   hassZoneTopic(topic, sizeof(topic), partition, zone, "/attributes");
-  DynamicJsonDocument json(128);
+  JsonDocument json;
   json["label"] = label;
   char output[96];
   serializeJson(json, output);
@@ -72,7 +72,7 @@ static void sendArmUser(byte event, byte sub_event, byte partition, const String
     default: return;
   }
 
-  DynamicJsonDocument json(384);
+  JsonDocument json;
   String who;
   if (withUser)
   {
@@ -140,7 +140,7 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
   if ((HomeKit) && (event == 1 || event == 0))
   {
     char output[192];
-    DynamicJsonDocument homekitmsg(192);
+    JsonDocument homekitmsg;
     homekitmsg["zone"] = sub_event;
     dummy.trim();
     homekitmsg["zoneName"] = String(dummy);
@@ -159,7 +159,7 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
   if (SendAllE0events)
   {
     char outputMQ[320];
-    DynamicJsonDocument root(384);
+    JsonDocument root;
     root["DTofEvent"] = dtOFEvent;
     root["event"] = event;
     root["sub_event"] = sub_event;

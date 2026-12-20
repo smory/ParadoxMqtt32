@@ -67,7 +67,7 @@ void setup_wifi(){
   //save the custom parameters to FS
   if (shouldSaveConfig) {
     trc(F("saving config"));
-    DynamicJsonDocument json(256);
+    JsonDocument json;
 
     json["mqtt_server"] = Mqtt_ServerAddress;
     json["mqtt_port"] = Mqtt_ServerPort;
@@ -114,7 +114,7 @@ void mountfs(){
         std::unique_ptr<char[]> buf(new char[size]);
 
         configFile.readBytes(buf.get(), size);
-        DynamicJsonDocument json(1024);
+        JsonDocument json;
         auto deserializeError = deserializeJson(json, buf.get(), size);
 
         if (!deserializeError) {

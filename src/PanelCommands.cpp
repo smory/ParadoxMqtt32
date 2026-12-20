@@ -158,7 +158,7 @@ void PanelStatus0(){
   paradox::SystemStatus status;
   paradox::parseStatusBlock0((const uint8_t*)inData, status);
 
-  DynamicJsonDocument root(512);
+  JsonDocument root;
   root["Timer_Loss"] = String(status.timerLoss);
   root["PowerTrouble"] = String(status.powerTrouble);
   root["ACFailureTrouble"] = String(status.acFailure);
@@ -182,7 +182,7 @@ void PanelStatus0(){
   sprintf(topic, "%s/ZoneStatus", root_topicStatus);
   for (int first = 0; first < paradox::kZoneCount; first += 8)
   {
-    DynamicJsonDocument zoneJson(256);
+    JsonDocument zoneJson;
     for (int zone = first; zone < first + 8; zone++)
     {
       zoneJson["Z" + String(zone + 1)] = status.zoneOpen[zone] ? 1 : 0;
@@ -195,7 +195,7 @@ void PanelStatus0(){
 // Publish status/N/PanelStatus1 for one partition.
 static void publishPartitionStatus(int partition, const paradox::PartitionStatus& p)
 {
-  DynamicJsonDocument panelstatus1(256);
+  JsonDocument panelstatus1;
   char panelst[256];
   panelstatus1["Partition"] = partition;
   panelstatus1["Fire"] = p.fire;
