@@ -169,7 +169,8 @@ Commands go to `paradox32CTL/in` as JSON:
 ```
 
 `password` is a user code of the panel (4 digits, or 6 with `USE6DigitCode`). Create a separate panel user for
-the bridge rather than using your own code.
+the bridge rather than using your own code. A command without such a code is not run and reaches the panel in no
+form; the status topic says so.
 
 | Command | Subcommand | What it does |
 |---|---|---|
@@ -256,8 +257,9 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
 
 - Home Assistant MQTT discovery (alarm panel, zones in use, last arm/disarm), zone definitions read from the panel,
   `readzones` command, `hassio/ArmUser` topic.
-- Security: the code of every command is checked by the panel (before, any code worked while a session was open);
-  the MQTT password is no longer written to the panel's serial bus; codes are never printed in trace output.
+- Security: the code of every command is checked by the panel (before, any code worked while a session was open),
+  and commands without a valid code never reach the panel; the MQTT password is no longer written to the panel's
+  serial bus; codes are never printed in trace output.
 - Voltages in volts, and the battery and DC raw levels fixed (they were swapped).
 - Reliable panel communication: checked frames with resync, events handled while waiting for a reply, no command
   sent while the panel is sending, timeouts instead of hangs, a larger receive buffer, retry for status reads,

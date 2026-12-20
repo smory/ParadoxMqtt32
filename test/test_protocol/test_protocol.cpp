@@ -156,6 +156,21 @@ static void test_user_code() {
   TEST_ASSERT_EQUAL_HEX8(0x56, c.bytes[2]);
 }
 
+static void test_user_code_validation() {
+  TEST_ASSERT_TRUE(isValidUserCode("1234", false));
+  TEST_ASSERT_TRUE(isValidUserCode("0000", false));
+  TEST_ASSERT_TRUE(isValidUserCode("123456", true));
+  TEST_ASSERT_FALSE(isValidUserCode("", false));
+  TEST_ASSERT_FALSE(isValidUserCode("null", false));     // what a missing "password" becomes
+  TEST_ASSERT_FALSE(isValidUserCode("123", false));
+  TEST_ASSERT_FALSE(isValidUserCode("12345", false));
+  TEST_ASSERT_FALSE(isValidUserCode("123456", false));   // would be cut to its first 4 digits
+  TEST_ASSERT_FALSE(isValidUserCode("1234", true));      // the third byte would be made up
+  TEST_ASSERT_FALSE(isValidUserCode("12a4", false));
+  TEST_ASSERT_FALSE(isValidUserCode(" 1234", false));
+  TEST_ASSERT_FALSE(isValidUserCode("-123", false));
+}
+
 static void test_command_names_and_subcommands() {
   TEST_ASSERT_EQUAL_HEX8(kCmdFullArm, commandFromName("ARM"));
   TEST_ASSERT_EQUAL_HEX8(kCmdDisarm, commandFromName("Disarm"));
@@ -185,6 +200,7 @@ static void test_command_json() {
   TEST_ASSERT_TRUE(parseCommandJson(json1, strlen(json1), false, c));
   TEST_ASSERT_EQUAL_HEX8(0x12, c.code.bytes[0]);
   TEST_ASSERT_EQUAL_HEX8(0x34, c.code.bytes[1]);
+  TEST_ASSERT_TRUE(c.codeValid);
   TEST_ASSERT_EQUAL_HEX8(kCmdDisarm, c.command);
   TEST_ASSERT_EQUAL(1, c.subcommand);
 
@@ -198,6 +214,17 @@ static void test_command_json() {
   TEST_ASSERT_EQUAL_HEX8(kCmdPanelStatus, c.command);
   TEST_ASSERT_EQUAL(0, c.subcommand);
   TEST_ASSERT_EQUAL_HEX8(0xA0, c.code.bytes[0]);  // no password
+  TEST_ASSERT_FALSE(c.codeValid);                 // ...so it must not go to the panel
+
+  char jsonNumber[] = "{\"password\":1234,\"Command\":\"arm\"}";  // a number works as before
+  TEST_ASSERT_TRUE(parseCommandJson(jsonNumber, strlen(jsonNumber), false, c));
+  TEST_ASSERT_TRUE(c.codeValid);
+  TEST_ASSERT_EQUAL_HEX8(0x12, c.code.bytes[0]);
+
+  char jsonShort[] = "{\"password\":\"123\",\"Command\":\"arm\"}";
+  TEST_ASSERT_TRUE(parseCommandJson(jsonShort, strlen(jsonShort), false, c));
+  TEST_ASSERT_FALSE(c.codeValid);
+  TEST_ASSERT_EQUAL_HEX8(kCmdFullArm, c.command);
 
   // A key with a null value still counts: here the HomeKit state (null) wins over "Command"
   char json4[] = "{\"Command\":\"arm\",\"SecuritySystemTargetState\":null}";
@@ -321,6 +348,7 @@ int main() {
   RUN_TEST(test_frame_validation);
   RUN_TEST(test_label_to_utf8);
   RUN_TEST(test_user_code);
+  RUN_TEST(test_user_code_validation);
   RUN_TEST(test_command_names_and_subcommands);
   RUN_TEST(test_command_json);
   RUN_TEST(test_status_blocks);

@@ -118,6 +118,16 @@ UserCode parseUserCode(const char* password, bool sixDigitCode) {
   return code;
 }
 
+bool isValidUserCode(const char* password, bool sixDigitCode) {
+  size_t digits = sixDigitCode ? 6 : 4;
+  for (size_t i = 0; i < digits; i++) {
+    if (password[i] < '0' || password[i] > '9') {
+      return false;  // also at the terminating zero of a shorter one
+    }
+  }
+  return password[digits] == '\0';
+}
+
 uint32_t codeFingerprint(const UserCode& code, uint32_t salt) {
   // FNV-1a over the salt and the code bytes
   uint32_t hash = 2166136261u;
@@ -173,6 +183,7 @@ bool parseCommandJson(const char* payload, size_t length, bool sixDigitCode, Com
   }
 
   out.code = parseUserCode(password, sixDigitCode);
+  out.codeValid = isValidUserCode(password, sixDigitCode);
   out.command = commandFromName(command);
   out.subcommand = parseSubcommand(subcommand);
 

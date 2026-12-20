@@ -294,7 +294,15 @@ static void handleMessage(char* payload, unsigned int length){
     return;
   }
   trc(F("Json Data is ok "));
-  if (data.command == paradox::kCmdSetDate)
+  if (!data.codeValid)
+  {
+    // Not even a login: a made-up code would count as a wrong one, toward a keypad lockout
+    trc(F("Command without a valid code, not run"));
+    sendMQTT(root_topicStatus, USE6DigitCode ? "{\"status\":\"Command not run: the code must have 6 digits\"}"
+                                             : "{\"status\":\"Command not run: the code must have 4 digits\"}",
+             false);
+  }
+  else if (data.command == paradox::kCmdSetDate)
   {
     scheduleSetDate(data);
   }
