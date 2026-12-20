@@ -23,9 +23,11 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
 - `src/PanelLink`: serial frames to and from the panel. `src/PanelCommands`: login, status, control and set date.
   `src/PanelEvents`: panel events published on MQTT. `src/ArmState`: arm state for Home Assistant and HomeKit.
 - `src/CommandHandler`: messages on the in topic. `src/Mqtt`: broker connection and publishing.
-  `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table). `src/SetupPortal`: the WiFiManager
-  setup portal and pages added to it. `src/NetworkSetup`: Wi‑Fi and MQTT start‑up, HTTP/mDNS, OTA. `src/Log`: trace output.
-  `src/DeviceCrypto`: keys bound to the board, for secrets kept on the flash.
+  `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table, in groups).
+  `src/Portal`: the web portal (lock, pages, forms; every request passes one gate). `src/PortalPages`: its own pages.
+  `src/PortalAuth`: the portal password (`/portal.json`) and the lock. `src/DeviceCrypto`: keys bound to the board,
+  for secrets kept on the flash. `src/WifiLink`: saved Wi‑Fi network, setup access point, search for networks.
+  `src/NetworkSetup`: Wi‑Fi and MQTT start‑up, HTTP/mDNS, OTA. `src/Log`: trace output.
 - `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
 - `lib/ParadoxProtocol`: frame layouts, status parsing, labels and command parsing, with no Arduino dependencies.
   `lib/HassDiscovery`: Home Assistant discovery messages, also without Arduino dependencies.
@@ -81,7 +83,12 @@ Check changes by running the tests, building both envs and testing on the device
   handles `Ex` event frames while it waits. `readFrame()` validates frames (checksum, resync).
 - Debug‑only code goes behind `#if PANEL_DEBUG`. The default build must behave the same apart from the extra output.
 - Keep timing values as named constants in `main.h`.
-- New portal settings go into the table in `BridgeSettings.cpp`, new portal pages through `addPortalPage()` (see `SetupPortal.h`).
+- New portal settings go into the table in `BridgeSettings.cpp`, new portal pages through `addPortalPage()` (see `Portal.h`).
+  Pages never check the lock themselves and never register routes on the web server: `Portal.cpp` does both.
+- Portal pages write HTML through `portal::HtmlWriter` (`text()` for anything that isn't fixed markup), with no inline
+  styles or scripts. Logic that needs no board goes into `lib/PortalCore`, with tests.
+- Secrets kept on the flash are sealed with `deviceCrypto()` (`DeviceCrypto.h`), each kind under its own purpose name.
+  Never rename the NVS secret or a purpose: sealed data on the boards depends on them. A page never carries a saved secret.
 - Each commit must build on its own (`pio run` and `pio run -e debug`) and pass `pio test -e native`. One logical change per commit, message in the imperative.
 
 ## Git

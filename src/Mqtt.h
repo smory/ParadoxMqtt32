@@ -18,7 +18,7 @@ extern char root_topicArmHomekit[50];
 extern char root_topicArmUser[50];
 extern char LWT[50];
 
-// Broker settings (see BridgeSettings): the defaults from main.h, then the values from /config.json or the setup portal
+// Broker settings (see BridgeSettings): the defaults from main.h, then the values from /config.json or the portal
 extern char Mqtt_ServerAddress[50];
 extern char Mqtt_ServerPort[50];
 extern char Mqtt_Username[50];
