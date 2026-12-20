@@ -231,9 +231,9 @@ Otherwise it behaves like the normal build.
   (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
   `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `BridgeSettings` (settings in the portal and
   `/config.json`), `SetupPortal` (WiFiManager portal), `NetworkSetup` (Wi-Fi and MQTT start-up, HTTP/mDNS, OTA),
-  `SsdpResponder` (UPnP discovery), `ParadoxEvents` (event descriptions).
+  `ParadoxEvents` (event descriptions).
 - `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing, without Arduino
-  dependencies. `lib/HassDiscovery`: the discovery messages. `lib/SsdpProtocol`: the SSDP messages.
+  dependencies. `lib/HassDiscovery`: the discovery messages.
 - `test/`: unit tests for these libraries, run on the computer with `pio test -e native`.
 
 ### Adding to the setup portal
@@ -263,9 +263,9 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
 - The MQTT broker set in the setup portal is used (it was ignored), and `setdate` handles daylight saving time.
 - Fixed memory corruption on bypass and PGM commands and a buffer overflow when publishing.
 - Code split into modules, with unit tests.
-- Arduino core 4.0 (platform `espressif32` 9.0.0), ArduinoJson 7 and WiFiManager 2.0.17. SSDP is built in, because
-  the ESP32SSDP library doesn't build on new cores. The setup portal can take new settings and pages, and it opens
-  when the MQTT server is empty (before, the board restarted in a loop).
+- Arduino core 4.0 (platform `espressif32` 9.0.0), ArduinoJson 7 and WiFiManager 2.0.17. SSDP (UPnP discovery) is
+  removed: nothing used it. The setup portal can take new settings and pages, and it opens when the MQTT server is
+  empty (before, the board restarted in a loop).
 
 ## Upstream release log
 

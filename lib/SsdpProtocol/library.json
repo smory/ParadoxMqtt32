@@ -1,7 +1,0 @@
-{
-  "name": "SsdpProtocol",
-  "version": "1.0.0",
-  "description": "SSDP (UPnP discovery) messages for the bridge: search replies, alive announcements and the device description. No Arduino dependencies, so it also builds on the computer for tests (pio test -e native).",
-  "frameworks": "*",
-  "platforms": "*"
-}

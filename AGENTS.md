@@ -24,11 +24,10 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
   `src/PanelEvents`: panel events published on MQTT. `src/ArmState`: arm state for Home Assistant and HomeKit.
 - `src/CommandHandler`: messages on the in topic. `src/Mqtt`: broker connection and publishing.
   `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table). `src/SetupPortal`: the WiFiManager
-  setup portal and pages added to it. `src/NetworkSetup`: Wi‑Fi and MQTT start‑up, HTTP/mDNS, OTA. `src/SsdpResponder`: SSDP.
-  `src/Log`: trace output.
+  setup portal and pages added to it. `src/NetworkSetup`: Wi‑Fi and MQTT start‑up, HTTP/mDNS, OTA. `src/Log`: trace output.
 - `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
 - `lib/ParadoxProtocol`: frame layouts, status parsing, labels and command parsing, with no Arduino dependencies.
-  `lib/HassDiscovery` and `lib/SsdpProtocol`: Home Assistant discovery and SSDP messages, also without Arduino dependencies.
+  `lib/HassDiscovery`: Home Assistant discovery messages, also without Arduino dependencies.
 - `lib/Simple-Timer-Library-master`: vendored library.
 - `platformio.ini`: the platform is pinned to an exact version (`espressif32@9.0.0`, Arduino core 4.0). Update it only on
   purpose, then check the core's changes that don't show as build errors (Arduino core 3 moved UART2's default pins, and

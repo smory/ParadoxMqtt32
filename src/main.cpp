@@ -11,8 +11,7 @@
 //   Mqtt           broker connection and publishing
 //   BridgeSettings settings the setup portal shows and /config.json keeps (MQTT broker)
 //   SetupPortal    WiFiManager setup portal: Wi-Fi, the settings, and pages added to it
-//   NetworkSetup   start-up of Wi-Fi and MQTT, HTTP/SSDP/mDNS, OTA
-//   SsdpResponder  UPnP discovery (lib/SsdpProtocol: the messages)
+//   NetworkSetup   start-up of Wi-Fi and MQTT, HTTP/mDNS, OTA
 //   lib/ParadoxProtocol  frame layouts and parsing (unit tested: pio test -e native)
 #include <ArduinoOTA.h>
 #include <SimpleTimer.h>
@@ -29,7 +28,6 @@
 #include "PanelEvents.h"
 #include "PanelInfo.h"
 #include "PanelLink.h"
-#include "SsdpResponder.h"
 #include "Zones.h"
 
 bool TRACE = 0;
@@ -79,7 +77,7 @@ void setup() {
   client.setCallback(onMqttMessage);
   onMqttConnected = startDiscovery;
   setup_wifi();
-  StartSSDP();
+  startHttpAndMdns();
 
   setupOta();
   trc("Finnished wifi setup");
@@ -110,7 +108,6 @@ void loop() {
   }
 
   HTTP.handleClient();
-  handleSsdp();
   handleMqttKeepAlive();
   runPendingCommands();
   if (ArmStateRefresh > 0)
