@@ -1,0 +1,7 @@
+{
+  "name": "PortalCore",
+  "version": "1.0.0",
+  "description": "The web portal's logic and pages: unlock session, password rules and record, form fields, HTML. No Arduino dependencies, so it also builds on the computer for tests (pio test -e native).",
+  "frameworks": "*",
+  "platforms": "*"
+}

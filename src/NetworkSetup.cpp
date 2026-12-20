@@ -6,12 +6,45 @@
 
 #include "Log.h"
 #include "Mqtt.h"
-#include "SetupPortal.h"
+#include "Portal.h"
+#include "PortalAuth.h"
+#include "PortalPages.h"
+#include "WifiLink.h"
 
 WebServer HTTP(80);
 
+// Be the setup access point until the portal saved something (which restarts the bridge), or until nobody has
+// used the portal for a while: then restart to try the saved network again. Never returns.
+static void runSetupAccessPoint(){
+  // Without a saved network there is nothing to try again: wait for the setup, however long it takes
+  bool retrySavedNetwork = wifiNetworkSaved();
+  startSetupAccessPoint();
+  searchWifiNetworks();
+  HTTP.begin();
+  uint32_t openedAt = millis();
+  for (;;)
+  {
+    HTTP.handleClient();
+    portalLoop();
+    bool unused = millis() - openedAt > PortalTimeoutSeconds * 1000UL && portalIdleMs() > PortalTimeoutSeconds * 1000UL;
+    if (retrySavedNetwork && unused && !portalSession().unlocked(millis()))
+    {
+      trc(F("Setup access point not used, restarting"));
+      delay(1000);
+      ESP.restart();
+    }
+  }
+}
+
 void setup_wifi(){
-  joinWifi();
+  startPortal(HTTP);
+
+  if (!wifiNetworkSaved() || !joinSavedWifi(WifiJoinTimeoutSeconds * 1000UL))
+  {
+    trc(F("Not on Wi-Fi, opening the setup access point"));
+    runSetupAccessPoint();
+  }
+  trc(F("connected...yeey :)"));
 
   trc(F("Setting Mqtt Server values"));
   trc(F("mqtt_server : "));
@@ -23,6 +56,8 @@ void setup_wifi(){
   unsigned int mqtt_port_x = atoi(Mqtt_ServerPort);
   client.setServer(Mqtt_ServerAddress, mqtt_port_x);
 
+  // One try now. When it fails, the loop keeps trying (handleMqttKeepAlive), and the portal stays reachable to
+  // correct the broker's settings.
   reconnect();
 
   Debug.println(F("WiFi connected"));
@@ -35,9 +70,7 @@ void startHttpAndMdns(){
   if (WiFi.waitForConnectResult() == WL_CONNECTED) {
     Debug.printf("Starting HTTP...\n");
 
-    HTTP.on("/", HTTP_GET, []() {
-      HTTP.send(200, "text/plain", Hostname);
-    });
+    // All requests go to the portal (see Portal.h), attached in setup_wifi()
     HTTP.begin();
 
     if (!MDNS.begin(Hostname)) {

@@ -36,6 +36,10 @@ python3 ~/.platformio/packages/framework-arduinoespressif32/tools/espota.py \
   -i <board IP> -I <this computer's IP> -p 3232 -f .pio/build/esp32doit-devkit-v1/firmware.bin
 ```
 
+After an OTA update the new firmware runs on trial until it has joined Wi-Fi and finished starting. If the board
+restarts before that (a crash, or no Wi-Fi until the setup access point gives up), it goes back to the firmware it
+ran before.
+
 The firmware version is the short git commit hash of the build (with `-dirty` for uncommitted changes). The bridge
 reports it at start on the status topic (`{"firmware":"SYSTEM <version>"}`) and in Home Assistant.
 
@@ -51,23 +55,43 @@ pio run -t erase --upload-port <serial port>
 pio run -t upload --upload-port <serial port>
 ```
 
-The board then starts like a new one: set up Wi-Fi and MQTT again in the setup portal (see Setup). Without the erase,
-it would keep its Wi-Fi but lose the MQTT settings, and wait for the default broker instead of opening the portal.
+The board then starts like a new one: set it up again (see Setup). Without the erase, it would keep its Wi-Fi but
+lose the MQTT settings.
 
 ## Setup
 
 1. On its first start the board opens a Wi-Fi access point **paradox32CTL** (password `configParadox32`).
-2. Connect to it and open http://192.168.4.1. Choose your Wi-Fi and enter the MQTT broker address (the portal won't
-   save without it), port, user and password. The board saves them and joins your Wi-Fi.
-3. The board connects to the broker and publishes `paradox32CTL/LWT` = `ON`.
+2. Join it. Phones then offer the portal by themselves; otherwise open http://192.168.4.1.
+3. No portal password is set yet: leave the password field empty and choose **Unlock**.
+4. Fill in the **Setup** page and save: a portal password (at least 6 characters; the page can't be saved without
+   one), your Wi-Fi network and the MQTT broker (server, port, user name and password).
+5. The board restarts, joins your Wi-Fi, connects to the broker and publishes `paradox32CTL/LWT` = `ON`.
 
-If the board can't join the Wi-Fi at start, it opens the access point for 180 s and then restarts. It also opens it
-when the MQTT server or port is empty; leave the Wi-Fi fields empty there to keep the saved network (the board saves
-the settings and restarts on it). To change the settings later, send `resetwifi=1` to the in topic (or erase the
-flash).
+If the board can't join its Wi-Fi network within 30 s of a start, it opens the access point again. When the portal
+there isn't used for 180 s, the board restarts and tries the network again.
 
-The portal never shows a saved MQTT password: its field shows `********` instead. Leave that as it is to keep the
-password, or clear the field to remove it.
+### The portal
+
+From then on the same portal is on your network, at http://paradox32ctl.local or the board's IP address, with the
+pages **Status**, **Wi-Fi**, **MQTT** and **Password**.
+
+- The portal is locked. The portal password unlocks it for the browser it was entered in. It locks again when it
+  isn't used for 5 minutes (and 30 minutes after unlocking at the latest), **when something is saved**, and with
+  the **Lock** button.
+- After 5 wrong passwords the next try has to wait: 30 s, then twice as long each time, up to 15 minutes.
+- Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them.
+- A saved MQTT password is never shown. Leave its field empty to keep it, or tick *Remove the saved one*.
+- While no MQTT server is set, the bridge stays on the network and the Status page says so.
+- `resetwifi=1` on the in topic makes the bridge forget its Wi-Fi network and open the access point. The portal
+  there needs the portal password too.
+
+**A board without a portal password** (updated from a firmware that had none): the portal accepts an empty
+password and then shows only the page that sets one. Do that right after the update: until then, anyone on your
+network can set it. At every start the bridge publishes `{"status":"Portal password not set"}` on the status topic
+as a reminder.
+
+**A lost portal password** can't be read back or reset. Erase the board (`pio run -t erase`), flash it and set it up
+again.
 
 ### Settings in `src/main.h`
 
@@ -229,8 +253,23 @@ Plain text messages on the in topic:
   network, away from guest and IoT devices.
 - OTA updates have no password. Anyone on the network can flash the board while OTA is allowed; send `ota=0` to
   block it until the next restart.
-- The setup access point uses a fixed password (`configParadox32`). It only opens when the board can't join Wi-Fi
-  or a required setting is empty, and it never shows the saved MQTT password.
+- The setup access point uses a fixed password (`configParadox32`). It only opens when the board can't join Wi-Fi,
+  and its portal is locked like the one on the network.
+- The portal password is never stored. Stored is a slow salted hash of it (PBKDF2-HMAC-SHA256, at least 5,000
+  rounds: checking a password takes about 1.2 s on an ESP32), encrypted with AES-256-GCM. The AES key is derived (HKDF-SHA256) from a 256-bit
+  random secret, which the board makes at its first start and keeps in the NVS part of the flash, and from the
+  chip's factory MAC address. A firmware update over USB or OTA keeps the secret; erasing the flash removes it
+  together with the settings. So the stored password is useless on another board, and so is a copy of the
+  settings files without the board. (The MAC address alone would be a poor key: every Wi-Fi frame carries it.)
+- The portal only answers requests addressed to the bridge, takes forms only from its own pages, and loads nothing
+  from other sites.
+- What the portal password doesn't protect against:
+  - Someone holding the board can read its whole flash over USB, the secret included. The ESP32's flash encryption
+    would prevent that; it is a one-way setting of the chip and isn't used here.
+  - The portal is plain HTTP, so the portal password crosses your network unencrypted, like MQTT.
+  - Anyone who can flash the board over OTA (see above) can replace the firmware and read everything on it.
+  - Someone on the network can keep the portal's waiting time up by sending wrong passwords. Restarting the board
+    clears it.
 
 ## Debugging
 
@@ -244,23 +283,30 @@ Otherwise it behaves like the normal build.
 - `src/`: the firmware. `main.cpp` (setup and loop), `main.h` (settings), `PanelLink` (serial frames), `PanelCommands`
   (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
   `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `BridgeSettings` (settings in the portal and
-  `/config.json`), `SetupPortal` (WiFiManager portal), `NetworkSetup` (Wi-Fi and MQTT start-up, HTTP/mDNS, OTA),
-  `ParadoxEvents` (event descriptions).
-- `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing, without Arduino
-  dependencies. `lib/HassDiscovery`: the discovery messages.
+  `/config.json`), `Portal` (the web portal: lock, pages, forms), `PortalPages` (its own pages), `PortalAuth` (its
+  password), `DeviceCrypto` (keys bound to the board), `WifiLink` (saved network, setup access point),
+  `NetworkSetup` (Wi-Fi and MQTT start-up, HTTP/mDNS, OTA), `ParadoxEvents` (event descriptions).
+- `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing. `lib/HassDiscovery`:
+  the discovery messages. `lib/PortalCore`: the portal's lock, password rules, form fields and HTML. All without
+  Arduino dependencies.
 - `test/`: unit tests for these libraries, run on the computer with `pio test -e native`.
 
-### Adding to the setup portal
+### Adding to the portal
 
 - **A setting:** give it a buffer (a `char` array) and add one line to `kSettings` in `src/BridgeSettings.cpp`: its
-  key in `/config.json`, label, default, buffer, whether it is required (the portal won't save without it), its type
-  (`SettingText`, or `SettingPassword` for a hidden field with a Show Password checkbox that never shows the saved
-  value) and extra input attributes (for example `placeholder='1883'`). The portal shows a field for it and saves it
-  in `/config.json`. Never rename a key: the files on the boards use it.
-- **A page:** register a handler with `addPortalPage("/path", "Title", handler)` before `setup_wifi()` runs. The page
-  gets a button in the portal menu; `sendPortalPage()` answers in the portal's style. See `src/SetupPortal.h`.
+  group, name (also its key in `/config.json`: never rename one), label, help text, type (`Text`, `Password`,
+  `Number`), whether it is required, its longest value, the range of a number, its default and its buffer. The
+  group's page shows it, checks what is entered and saves it.
+- **A page of settings:** a new `SettingGroup` in the same file. It gets its page and menu entry by itself.
+- **Another kind of form:** its fields as a `FormPart` (write, check, apply) on a `FormPage`. **Any other page:** a
+  `PortalPage`. Add either with `addPortalPage()` in `startPortal()` (`src/PortalPages.cpp`). See `src/Portal.h`.
+- **Another kind of field** (checkbox, list, long text): `FieldType` in `lib/PortalCore/src/PortalForm.h`.
+- **A secret to keep on the flash** (a code, a key): `deviceCrypto().seal()` and `unseal()` with a purpose name of
+  its own. See `src/DeviceCrypto.h`.
 
-The portal only runs while the board isn't connected (see Setup), so its pages aren't reachable in normal operation.
+A page needs no checks of its own: every request passes one function in `src/Portal.cpp`, which lets it through
+only when the portal is unlocked for that browser and a posted form carries the session's token. Pages are written
+piece by piece from flash, so none has to fit in memory.
 
 Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmInterface/pai).
 
@@ -270,18 +316,22 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
   `readzones` command, `hassio/ArmUser` topic.
 - Security: the code of every command is checked by the panel (before, any code worked while a session was open),
   commands without a valid code never reach the panel, and the frame with the code is never sent twice; the MQTT
-  password is no longer written to the panel's serial bus or shown in the setup portal; codes are never printed in
+  password is no longer written to the panel's serial bus or shown in the portal; codes are never printed in
   trace output and are cleared from memory after use.
 - Voltages in volts, and the battery and DC raw levels fixed (they were swapped).
 - Reliable panel communication: checked frames with resync, events handled while waiting for a reply, no command
   sent while the panel is sending, timeouts instead of hangs, a larger receive buffer, retry for status reads,
   faster login, and fixed login and `setdate` frames.
-- The MQTT broker set in the setup portal is used (it was ignored), and `setdate` handles daylight saving time.
+- The MQTT broker set in the portal is used (it was ignored), and `setdate` handles daylight saving time.
 - Fixed memory corruption on bypass and PGM commands and a buffer overflow when publishing.
 - Code split into modules, with unit tests.
-- Arduino core 4.0 (platform `espressif32` 9.0.0), ArduinoJson 7 and WiFiManager 2.0.17. SSDP (UPnP discovery) is
-  removed: nothing used it. The setup portal can take new settings and pages, and it opens when the MQTT server is
-  empty (before, the board restarted in a loop).
+- Arduino core 4.0 (platform `espressif32` 9.0.0) and ArduinoJson 7. SSDP (UPnP discovery) is removed: nothing
+  used it.
+- A web portal of its own instead of WiFiManager: the same pages on the setup access point and on the network,
+  locked with a portal password that is stored as an encrypted hash bound to the board, and made to take new
+  settings and pages.
+- The bridge keeps running while the MQTT broker can't be reached (before, it waited for the broker and did nothing
+  else: no OTA update, no way to correct the broker's address).
 
 ## Upstream release log
 

@@ -8,13 +8,35 @@
 
 static const char* const kConfigFile = "/config.json";
 
+static const SettingGroup kMqtt = {
+  "/mqtt", "MQTT",
+  "The broker the bridge sends the alarm's messages to. The bridge restarts to use changed settings.",
+};
+
+static const SettingGroup* const kGroups[] = {&kMqtt};
+
+// Longest value a buffer holds
+#define MAX_LENGTH(buffer) (sizeof(buffer) - 1)
+
+using portal::FieldType;
+
 // The settings, in the order the portal shows them. The defaults are in main.h.
+// Each line: group, {name, label, help, type, required, longest value, smallest and largest number}, default, buffer
 static const BridgeSetting kSettings[] = {
-  // key            label             default        value               size                        required type             attributes
-  {"mqtt_server",   "MQTT server",    mqtt_server,   Mqtt_ServerAddress, sizeof(Mqtt_ServerAddress), true,    SettingText,     NULL},
-  {"mqtt_port",     "MQTT port",      mqtt_port,     Mqtt_ServerPort,    sizeof(Mqtt_ServerPort),    true,    SettingText,     NULL},
-  {"mqtt_user",     "MQTT user name", mqtt_user,     Mqtt_Username,      sizeof(Mqtt_Username),      false,   SettingText,     NULL},
-  {"mqtt_password", "MQTT password",  mqtt_password, Mqtt_Password,      sizeof(Mqtt_Password),      false,   SettingPassword, NULL},
+  {&kMqtt,
+   {"mqtt_server", "MQTT server", "Host name or IP address of the broker.", FieldType::Text, true,
+    MAX_LENGTH(Mqtt_ServerAddress), 0, 0},
+   mqtt_server, Mqtt_ServerAddress},
+  {&kMqtt,
+   {"mqtt_port", "MQTT port", NULL, FieldType::Number, true, 5, 1, 65535},
+   mqtt_port, Mqtt_ServerPort},
+  {&kMqtt,
+   {"mqtt_user", "MQTT user name", "Leave empty if the broker asks for no login.", FieldType::Text, false,
+    MAX_LENGTH(Mqtt_Username), 0, 0},
+   mqtt_user, Mqtt_Username},
+  {&kMqtt,
+   {"mqtt_password", "MQTT password", NULL, FieldType::Password, false, MAX_LENGTH(Mqtt_Password), 0, 0},
+   mqtt_password, Mqtt_Password},
 };
 
 size_t settingCount(){
@@ -25,8 +47,16 @@ const BridgeSetting& settingAt(size_t index){
   return kSettings[index];
 }
 
+size_t settingGroupCount(){
+  return sizeof(kGroups) / sizeof(kGroups[0]);
+}
+
+const SettingGroup& settingGroupAt(size_t index){
+  return *kGroups[index];
+}
+
 static void setValue(const BridgeSetting& setting, const char* value){
-  strlcpy(setting.value, value, setting.size);
+  strlcpy(setting.value, value, setting.field.maxLength + 1);
 }
 
 void loadSettings(){
@@ -62,7 +92,7 @@ void loadSettings(){
   for (const BridgeSetting& setting : kSettings)
   {
     // A setting the file doesn't have (or not as text) keeps its default
-    const char* value = json[setting.key];
+    const char* value = json[setting.field.name];
     if (value != NULL)
     {
       setValue(setting, value);
@@ -71,26 +101,27 @@ void loadSettings(){
   trc(F("parsed json"));
 }
 
-void saveSettings(){
+bool saveSettings(){
   JsonDocument json;
   for (const BridgeSetting& setting : kSettings)
   {
-    json[setting.key] = (const char*)setting.value;
+    json[setting.field.name] = (const char*)setting.value;
   }
   File file = SPIFFS.open(kConfigFile, "w");
   if (!file)
   {
     trc(F("failed to open config file for writing"));
-    return;
+    return false;
   }
-  serializeJson(json, file);
+  size_t written = serializeJson(json, file);
   file.close();
+  return written > 0;
 }
 
 bool requiredSettingsSet(){
   for (const BridgeSetting& setting : kSettings)
   {
-    if (setting.required && setting.value[0] == 0)
+    if (setting.field.required && setting.value[0] == 0)
     {
       return false;
     }
