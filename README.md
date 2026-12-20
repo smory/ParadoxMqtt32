@@ -195,9 +195,10 @@ second. Other commands run as usual meanwhile. When the panel took the time, the
 `{"status":"Panel clock set","time":"2026-12-20 13:15"}`.
 
 The panel checks the code when the bridge logs in. A command with a different code than the one that opened the
-current session makes the bridge log in again, so the code of every command is checked. A rejected code is never
-retried, and neither are control commands (bypass toggles), because repeated wrong codes can lock the keypad.
-Problems are reported on the status topic.
+current session makes the bridge log in again, so the code of every command is checked. The login frame with the
+code is sent once only, also when no reply comes (the reply to a wrong code can get lost), and control commands are
+never resent (bypass toggles), because repeated wrong codes can lock the keypad. Problems are reported on the status
+topic.
 
 ### Bridge settings
 
@@ -258,8 +259,8 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
 - Home Assistant MQTT discovery (alarm panel, zones in use, last arm/disarm), zone definitions read from the panel,
   `readzones` command, `hassio/ArmUser` topic.
 - Security: the code of every command is checked by the panel (before, any code worked while a session was open),
-  and commands without a valid code never reach the panel; the MQTT password is no longer written to the panel's
-  serial bus; codes are never printed in trace output.
+  commands without a valid code never reach the panel, and the frame with the code is never sent twice; the MQTT
+  password is no longer written to the panel's serial bus; codes are never printed in trace output.
 - Voltages in volts, and the battery and DC raw levels fixed (they were swapped).
 - Reliable panel communication: checked frames with resync, events handled while waiting for a reply, no command
   sent while the panel is sending, timeouts instead of hangs, a larger receive buffer, retry for status reads,

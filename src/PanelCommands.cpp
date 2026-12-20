@@ -76,10 +76,20 @@ PanelReply doLogin(const paradox::UserCode& code){
   sessionCodeKnown = false;
   logOnEventReceived = false;
   paradox::buildStartCommunication(data);
-  trc(F("sending command 0x5f to panel"));
 
-  writePanelFrame(data);
-  PanelReply startReply = readSerialQuick(0x00, PanelReplyTimeoutMs);
+  // The start frame carries no code: when the panel doesn't answer it, it is sent once more.
+  PanelReply startReply = ReplyTimeout;
+  for (int attempt = 1; attempt <= 2 && startReply == ReplyTimeout; attempt++)
+  {
+    if (attempt > 1)
+    {
+      trc(F("No reply to 0x5f command, trying once more"));
+      publishRawBytes("retry login", NULL, 0);
+    }
+    trc(F("sending command 0x5f to panel"));
+    writePanelFrame(data);
+    startReply = readSerialQuick(0x00, PanelReplyTimeoutMs);
+  }
   if (startReply != ReplyOk)
   {
     trc(F("No reply to 0x5f command"));
@@ -91,7 +101,8 @@ PanelReply doLogin(const paradox::UserCode& code){
   trc(F("got callback from 0x5f command"));
   rememberPanelInfo((const uint8_t*)inData);
   paradox::buildLogin(data1, (const uint8_t*)inData, code, USE6DigitCode);
-  // Never trace this frame: bytes 14-16 carry the user code.
+  // Never trace this frame: bytes 14-16 carry the user code. Sent once only, also when no reply comes: the panel
+  // may have rejected the code and its reply got lost, and every wrong code counts toward a keypad lockout.
   trc("sending command 0x00 to panel");
 
   writePanelFrame(data1);

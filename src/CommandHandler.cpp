@@ -160,14 +160,10 @@ static void runPanelCommand(const paradox::Command& data){
   if (!PanelConnected)
   {
     trc(F("Panel not logged in"));
-    if (doLogin(data.code) == ReplyTimeout)
-    {
-      // Only when the panel didn't answer. A rejected code is never retried:
-      // repeated wrong codes can lock the keypad out.
-      trc(F("No reply to login, trying once more"));
-      publishRawBytes("retry login", NULL, 0);
-      doLogin(data.code);
-    }
+    // Never repeated, also not after a timeout: the panel may have rejected the code and its reply got lost (an
+    // event colliding with it), and every wrong code counts toward a keypad lockout. doLogin() repeats only the
+    // part without the code.
+    doLogin(data.code);
     trc(PanelConnected ? "Panel logged in" : "Panel login failed");
   }
 
