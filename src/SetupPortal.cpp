@@ -95,6 +95,24 @@ static String showPasswordHtml(const char* id){
   return html;
 }
 
+// Attributes of a setting's input field. A required field stops the browser from saving the form while it is empty.
+static String inputAttributes(const BridgeSetting& setting){
+  String attributes;
+  if (setting.type == SettingPassword)
+  {
+    attributes += "type='password' ";
+  }
+  if (setting.required)
+  {
+    attributes += "required ";
+  }
+  if (setting.inputAttributes != NULL)
+  {
+    attributes += setting.inputAttributes;
+  }
+  return attributes;
+}
+
 void joinWifi(){
   // Everything the portal's fields point to is declared before the portal, so it outlives it.
   size_t count = settingCount();
@@ -109,14 +127,7 @@ void joinWifi(){
   for (size_t i = 0; i < count; i++)
   {
     const BridgeSetting& setting = settingAt(i);
-    if (setting.type == SettingPassword)
-    {
-      attributes[i] = "type='password' ";
-    }
-    if (setting.inputAttributes != NULL)
-    {
-      attributes[i] += setting.inputAttributes;
-    }
+    attributes[i] = inputAttributes(setting);
     fields.emplace_back(
         new WiFiManagerParameter(setting.key, setting.label, setting.value, setting.size - 1, attributes[i].c_str()));
     portal.addParameter(fields.back().get());
@@ -173,6 +184,13 @@ void joinWifi(){
   {
     const BridgeSetting& setting = settingAt(i);
     strlcpy(setting.value, fields[i]->getValue(), setting.size);
+  }
+  if (!requiredSettingsSet())
+  {
+    // Only when the browser ignored the required fields: don't save, open the portal again
+    trc(F("A required setting is still empty, restarting into the setup portal"));
+    delay(1000);
+    ESP.restart();
   }
   if (shouldSaveSettings)
   {

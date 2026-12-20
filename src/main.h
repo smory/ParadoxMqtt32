@@ -16,8 +16,8 @@
 #define firmware FIRMWARE_VERSION
 
 // Defaults for the MQTT broker. The values saved from the setup portal (/config.json) replace them.
-// All settings the portal shows are listed in BridgeSettings.cpp.
-#define mqtt_server       "192.168.2.230"
+// All settings the portal shows are listed in BridgeSettings.cpp. The server is empty, so the portal asks for it.
+#define mqtt_server       ""
 #define mqtt_port         "1883"
 #define mqtt_user         ""
 #define mqtt_password     ""

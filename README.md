@@ -57,8 +57,8 @@ it would keep its Wi-Fi but lose the MQTT settings, and wait for the default bro
 ## Setup
 
 1. On its first start the board opens a Wi-Fi access point **paradox32CTL** (password `configParadox32`).
-2. Connect to it and open http://192.168.4.1. Choose your Wi-Fi and enter the MQTT broker address, port, user and
-   password. The board saves them and joins your Wi-Fi.
+2. Connect to it and open http://192.168.4.1. Choose your Wi-Fi and enter the MQTT broker address (the portal won't
+   save without it), port, user and password. The board saves them and joins your Wi-Fi.
 3. The board connects to the broker and publishes `paradox32CTL/LWT` = `ON`.
 
 If the board can't join the Wi-Fi at start, it opens the access point for 180 s and then restarts. It also opens it
@@ -234,7 +234,7 @@ Otherwise it behaves like the normal build.
 ### Adding to the setup portal
 
 - **A setting:** give it a buffer (a `char` array) and add one line to `kSettings` in `src/BridgeSettings.cpp`: its
-  key in `/config.json`, label, default, buffer, whether the portal must open while it is empty, its type
+  key in `/config.json`, label, default, buffer, whether it is required (the portal won't save without it), its type
   (`SettingText`, or `SettingPassword` for a hidden field with a Show Password checkbox) and extra input attributes
   (for example `placeholder='1883'`). The portal shows a field for it and saves it in `/config.json`.
   Never rename a key: the files on the boards use it.

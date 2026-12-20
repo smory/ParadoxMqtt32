@@ -21,7 +21,7 @@ struct BridgeSetting {
   const char* defaultValue;     // used until the portal or /config.json sets another value
   char* value;                  // the current value: a buffer of size bytes
   size_t size;
-  bool required;                // the setup portal opens while it is empty
+  bool required;                // the portal won't save without it, and opens while it is empty
   SettingType type;
   const char* inputAttributes;  // extra attributes for the portal's input field, for example "placeholder='1883'";
                                 // NULL for none
