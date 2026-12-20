@@ -37,6 +37,14 @@
 #define MqttFastRetries 3       // after this many failures in a row...
 #define MqttSlowRetryMs 15000   // ...this long between tries
 
+// A portal password is stored as a slow hash (PBKDF2-HMAC-SHA256). The number of rounds is what the board does in
+// PasswordHashMs, but never fewer than PasswordHashMinRounds. An ESP32 does about 4,300 rounds a second, so there
+// the lower limit applies and one hash takes about 1.2 s. Checking a password takes that long too, and the bridge
+// handles nothing else meanwhile (the panel's bytes wait in the receive buffer, see PanelRxBufferSize).
+#define PasswordHashMs 250
+#define PasswordHashMinRounds 5000
+#define PasswordHashMaxRounds 200000
+
 // Local time zone for the setdate command, as a POSIX TZ string, so daylight saving time is handled.
 // Central Europe: "CET-1CEST,M3.5.0,M10.5.0/3". UK: "GMT0BST,M3.5.0/1,M10.5.0". US Eastern: "EST5EDT,M3.2.0,M11.1.0".
 #define TZ_INFO "CET-1CEST,M3.5.0,M10.5.0/3"

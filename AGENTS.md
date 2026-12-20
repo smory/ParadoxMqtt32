@@ -25,6 +25,7 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
 - `src/CommandHandler`: messages on the in topic. `src/Mqtt`: broker connection and publishing.
   `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table). `src/SetupPortal`: the WiFiManager
   setup portal and pages added to it. `src/NetworkSetup`: Wi‑Fi and MQTT start‑up, HTTP/mDNS, OTA. `src/Log`: trace output.
+  `src/DeviceCrypto`: keys bound to the board, for secrets kept on the flash.
 - `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
 - `lib/ParadoxProtocol`: frame layouts, status parsing, labels and command parsing, with no Arduino dependencies.
   `lib/HassDiscovery`: Home Assistant discovery messages, also without Arduino dependencies.
