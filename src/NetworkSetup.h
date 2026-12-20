@@ -1,6 +1,6 @@
 // Wi-Fi with the WiFiManager setup portal, the saved MQTT settings, HTTP/SSDP/mDNS and OTA updates.
-#ifndef NETWORK_H
-#define NETWORK_H
+#ifndef NETWORK_SETUP_H
+#define NETWORK_SETUP_H
 
 #include <WebServer.h>
 

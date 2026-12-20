@@ -39,7 +39,15 @@ python3 ~/.platformio/packages/framework-arduinoespressif32/tools/espota.py \
 The firmware version is the short git commit hash of the build (with `-dirty` for uncommitted changes). The bridge
 reports it at start on the status topic (`{"firmware":"SYSTEM <version>"}`) and in Home Assistant.
 
-`platformio.ini` pins `espressif32@3.5.0` (Arduino core 1.0.6) on purpose: newer cores break a dependency.
+`platformio.ini` pins the platform to an exact version, `espressif32@9.0.0` (Arduino core 4.0, ESP-IDF 6.1), so a
+build doesn't change with a new release. The flash layout is in `partitions.csv`: two 1.25 MB app slots for OTA and
+1.44 MB SPIFFS for the settings. It is the layout boards flashed with older builds (Arduino core 1.0.6) already have,
+so neither an OTA update nor a USB flash loses the saved settings. The firmware fills about 95 % of an app slot.
+
+**Updating a board that runs a build on Arduino core 1.0.6:** an OTA update keeps the board's old bootloader, which
+ESP-IDF supports, but the jump is large. Do the first update when you can reach the board with a USB cable, in case
+it doesn't come back; flashing over USB also installs the new bootloader. The MQTT settings stay (SPIFFS keeps its
+format). If the board doesn't find the saved Wi-Fi after the update, it opens the setup access point.
 
 ## Setup
 
@@ -210,7 +218,7 @@ Otherwise it behaves like the normal build.
 
 - `src/`: the firmware. `main.cpp` (setup and loop), `main.h` (settings), `PanelLink` (serial frames), `PanelCommands`
   (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
-  `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `Network` (Wi-Fi portal, settings,
+  `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `NetworkSetup` (Wi-Fi portal, settings,
   HTTP/mDNS, OTA), `SsdpResponder` (UPnP discovery), `ParadoxEvents` (event descriptions).
 - `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing, without Arduino
   dependencies. `lib/HassDiscovery`: the discovery messages. `lib/SsdpProtocol`: the SSDP messages.
@@ -231,6 +239,8 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
 - The MQTT broker set in the setup portal is used (it was ignored), and `setdate` handles daylight saving time.
 - Fixed memory corruption on bypass and PGM commands and a buffer overflow when publishing.
 - Code split into modules, with unit tests.
+- Arduino core 4.0 (platform `espressif32` 9.0.0), ArduinoJson 7 and WiFiManager 2.0.17. SSDP is built in, because
+  the ESP32SSDP library doesn't build on new cores.
 
 ## Upstream release log
 

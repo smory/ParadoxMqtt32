@@ -122,7 +122,7 @@ void handleSsdp(){
     char packet[768];
     int length = udp.read(packet, sizeof(packet));
     // Drop the rest of a longer packet: parsePacket() returns nothing while part of one is unread
-    udp.flush();
+    udp.clear();
     ssdp::Search search;
     if (length > 0 && ssdp::parseSearch(packet, length, ssdpDevice.deviceType, search))
     {

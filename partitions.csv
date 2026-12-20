@@ -1,0 +1,11 @@
+# Flash layout for 4 MB boards: two 1.25 MB app slots for OTA updates and 1.44 MB SPIFFS for the settings
+# (/config.json) and caches. The same layout as Arduino core 1.0.6's default.csv, which boards flashed with
+# older builds of this firmware still have. Newer cores' default.csv makes SPIFFS 64 KB smaller for a core
+# dump partition, so a USB flash with it would reformat SPIFFS and lose the saved settings. OTA updates never
+# change the layout on the board.
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     0x9000,  0x5000,
+otadata,  data, ota,     0xe000,  0x2000,
+app0,     app,  ota_0,   0x10000, 0x140000,
+app1,     app,  ota_1,   0x150000,0x140000,
+spiffs,   data, spiffs,  0x290000,0x170000,

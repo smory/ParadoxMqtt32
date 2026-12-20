@@ -9,7 +9,7 @@
 //   CommandHandler messages on the in topic
 //   Discovery      Home Assistant MQTT discovery
 //   Mqtt           broker connection and publishing
-//   Network        Wi-Fi setup portal, saved settings, HTTP/SSDP/mDNS, OTA
+//   NetworkSetup   Wi-Fi setup portal, saved settings, HTTP/SSDP/mDNS, OTA
 //   SsdpResponder  UPnP discovery (lib/SsdpProtocol: the messages)
 //   lib/ParadoxProtocol  frame layouts and parsing (unit tested: pio test -e native)
 #include <ArduinoOTA.h>
@@ -22,7 +22,7 @@
 #include "Discovery.h"
 #include "Log.h"
 #include "Mqtt.h"
-#include "Network.h"
+#include "NetworkSetup.h"
 #include "PanelEvents.h"
 #include "PanelInfo.h"
 #include "PanelLink.h"
@@ -51,12 +51,13 @@ void setup() {
   SetupMqttTopics();
   pinMode(LED, OUTPUT);
 
+  // Before the Wi-Fi interface exists: later the hostname isn't applied to it any more
+  WiFi.setHostname(Hostname);
   WiFi.mode(WIFI_STA);
 
-  ParadoxSerial.begin(9600, SERIAL_8N1);
-  // Must come after begin() in Arduino core 1.0.6: it resizes the existing receive queue,
-  // and before begin() it does nothing.
+  // Must come before begin(): once the port runs, the receive buffer can't be resized.
   ParadoxSerial.setRxBufferSize(PanelRxBufferSize);
+  ParadoxSerial.begin(9600, SERIAL_8N1, PanelRxPin, PanelTxPin);
 
   Debug.begin(9600, SERIAL_8N1);
 
@@ -77,10 +78,6 @@ void setup() {
   onMqttConnected = startDiscovery;
   setup_wifi();
   StartSSDP();
-
-  if (WiFi.status() == WL_CONNECTED) {
-    WiFi.setHostname(Hostname);
-  }
 
   setupOta();
   trc("Finnished wifi setup");

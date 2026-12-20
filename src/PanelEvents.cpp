@@ -189,8 +189,10 @@ void answer_E0(){
   {
     zlabel = paradoxLabelToUtf8(&inData[15], 16);
   }
-  char dateOfEvent[16];
-  sprintf(dateOfEvent, "%02d/%02d/%02d %02d:%02d", inData[2], inData[3], inData[4], inData[5], inData[6]);
+  // Room for any byte values (the date fields are 0-99), so a damaged frame can't overflow it
+  char dateOfEvent[32];
+  snprintf(dateOfEvent, sizeof(dateOfEvent), "%02d/%02d/%02d %02d:%02d", inData[2], inData[3], inData[4], inData[5],
+           inData[6]);
 
   processMessage(inData[7], inData[8], inData[9], zlabel, dateOfEvent);
   if (inData[7] == 48 && inData[8] == 3)

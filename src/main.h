@@ -30,6 +30,11 @@ const char* const ntpServer = "pool.ntp.org";
 
 #define MessageLength paradox::kFrameLength
 
+// Panel serial port (UART2) pins: the ESP32 DevKit's RX2 and TX2. Always passed to begin(): Arduino core 3 and
+// later default UART2 to GPIO4 and GPIO25 instead.
+#define PanelRxPin 16
+#define PanelTxPin 17
+
 // Receive buffer for the panel serial port. 1024 bytes hold about 1 s of panel data at 9600 baud
 // (960 bytes/s), so short Wi-Fi or MQTT stalls in the main loop don't drop panel bytes. Core default: 256.
 #define PanelRxBufferSize 1024
