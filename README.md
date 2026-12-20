@@ -36,6 +36,10 @@ python3 ~/.platformio/packages/framework-arduinoespressif32/tools/espota.py \
   -i <board IP> -I <this computer's IP> -p 3232 -f .pio/build/esp32doit-devkit-v1/firmware.bin
 ```
 
+After an OTA update the new firmware runs on trial until it has joined Wi-Fi and finished starting. If the board
+restarts before that (a crash, or no Wi-Fi until the setup access point gives up), it goes back to the firmware it
+ran before.
+
 The firmware version is the short git commit hash of the build (with `-dirty` for uncommitted changes). The bridge
 reports it at start on the status topic (`{"firmware":"SYSTEM <version>"}`) and in Home Assistant.
 

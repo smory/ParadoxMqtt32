@@ -19,6 +19,7 @@
 #include <ArduinoOTA.h>
 #include <SimpleTimer.h>
 #include <WiFi.h>
+#include <esp_ota_ops.h>
 
 #include "main.h"
 #include "ArmState.h"
@@ -41,6 +42,14 @@ bool OTAUpdate = 1;
 bool SendEventDescriptions = 1;
 
 static SimpleTimer timer;
+
+// After an OTA update the bootloader starts the new firmware on trial: if the board restarts before the firmware
+// is confirmed, the bootloader goes back to the firmware that ran before. The Arduino core would confirm it
+// right at start. Returning true here leaves that to the end of setup(), so a firmware that crashes while
+// starting, or can't get onto the network, doesn't lock the board out of the next OTA update.
+extern "C" bool verifyRollbackLater() {
+  return true;
+}
 
 static void onMqttMessage(char* topic, byte* payload, unsigned int length){
   if (strcmp(topic, root_topicIn) == 0)
@@ -110,6 +119,9 @@ void setup() {
     // Until one is set, anyone on the network can open the portal and set it
     sendMQTT(root_topicStatus, "{\"status\":\"Portal password not set\"}", false);
   }
+
+  // On the network, with OTA updates running: keep this firmware (see verifyRollbackLater)
+  esp_ota_mark_app_valid_cancel_rollback();
 }
 
 void loop() {
