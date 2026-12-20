@@ -3,6 +3,7 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+.vscode/settings.json
 
 # Local files, never commit (see AGENTS.md)
 LOCAL-SETUP.md
