@@ -98,10 +98,10 @@ const bool UseHassDiscovery = 1;
 #define MqttBufferSize 1536
 
 // Messages on the in topic that arrive while a command runs wait in a queue and run in order after it.
-// A command is about 60 bytes; longer messages and messages beyond a full queue are dropped. The status topic
-// reports them once the running command is done.
+// A command is about 60 bytes. Longer messages than InMessageMaxLength (the JSON parser reads no more anyway) and
+// messages beyond a full queue are dropped; the status topic reports them once the running command is done.
 #define InQueueLength 4
-#define InMessageMaxLength 192
+#define InMessageMaxLength 256
 
 // Settings that commands on the in topic can change at runtime (defined in main.cpp):
 // trace=1/0 (trace output on the USB serial port, default off), ota=1/0 (default on), and

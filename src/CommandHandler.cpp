@@ -29,6 +29,10 @@ static int queueCount = 0;
 static unsigned int droppedTooLong = 0;
 static unsigned int droppedQueueFull = 0;
 
+// The message being handled, copied out of the MQTT client's buffer (a message that fills that buffer leaves no
+// room for the terminating zero). Only one is handled at a time: RunningCommand queues the others.
+static char currentMessage[InMessageMaxLength + 1];
+
 // Zone definitions and discovery, after a command that ran in a session opened with its code
 static bool followUpPending = false;
 static bool zoneReadRequested = false;
@@ -337,15 +341,14 @@ static void handleMessage(char* payload, unsigned int length){
 // The messages queued while a command ran, and the follow-up, until none are left. Reports the messages
 // dropped meanwhile. RunningCommand is set.
 static void runQueued(){
-  char message[InMessageMaxLength + 1];
   unsigned int messageLength;
   do
   {
     reportDroppedMessages();  // may deliver more messages
-    while (takeQueuedMessage(message, messageLength))
+    while (takeQueuedMessage(currentMessage, messageLength))
     {
-      handleMessage(message, messageLength);
-      memset(message, 0, sizeof(message));
+      handleMessage(currentMessage, messageLength);
+      memset(currentMessage, 0, sizeof(currentMessage));
       reportDroppedMessages();
     }
     runFollowUp();  // may deliver more messages
@@ -360,7 +363,17 @@ void handleInMessage(byte* payload, unsigned int length) {
   }
   trc(F("Hey I got a callback "));
   RunningCommand = true;
-  handleMessage((char *)payload, length);
+  if (length > InMessageMaxLength)
+  {
+    trc(F("Command too long: dropped"));
+    droppedTooLong++;  // reported by runQueued()
+  }
+  else
+  {
+    memcpy(currentMessage, payload, length);
+    handleMessage(currentMessage, length);
+    memset(currentMessage, 0, sizeof(currentMessage));
+  }
   runQueued();
   RunningCommand = false;
 }
