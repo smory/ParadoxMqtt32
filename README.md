@@ -62,8 +62,9 @@ it would keep its Wi-Fi but lose the MQTT settings, and wait for the default bro
 3. The board connects to the broker and publishes `paradox32CTL/LWT` = `ON`.
 
 If the board can't join the Wi-Fi at start, it opens the access point for 180 s and then restarts. It also opens it
-when the MQTT server or port is empty; leave the Wi-Fi fields empty there to keep the saved network. To change the
-settings later, send `resetwifi=1` to the in topic (or erase the flash).
+when the MQTT server or port is empty; leave the Wi-Fi fields empty there to keep the saved network (the board saves
+the settings and restarts on it). To change the settings later, send `resetwifi=1` to the in topic (or erase the
+flash).
 
 ### Settings in `src/main.h`
 
@@ -216,7 +217,8 @@ Plain text messages on the in topic:
   network, away from guest and IoT devices.
 - OTA updates have no password. Anyone on the network can flash the board while OTA is allowed; send `ota=0` to
   block it until the next restart.
-- The setup access point uses a fixed password (`configParadox32`). It only opens when the board can't join Wi-Fi.
+- The setup access point uses a fixed password (`configParadox32`). It only opens when the board can't join Wi-Fi
+  or a required setting is empty.
 
 ## Debugging
 

@@ -14,6 +14,9 @@
 class BridgePortal : public WiFiManager {
  public:
   using WiFiManager::getHTTPHead;
+
+  // During a save: no Wi-Fi network was entered (to keep the saved one), so WiFiManager won't connect.
+  bool savingWithoutNetwork() const { return _ssid.length() == 0; }
 };
 
 struct PortalPage {
@@ -145,6 +148,13 @@ void joinWifi(){
     trc(F("Should save config"));
     shouldSaveSettings = true;
   });
+  // Saved without a Wi-Fi network, WiFiManager skips connecting, and with it the save callback: the page says
+  // "Saved", but the portal stays open until it times out and the settings are lost. Then let the portal end
+  // after the save, so the settings are saved and the board restarts on the saved network. Saved with a network,
+  // nothing changes: when joining it fails, the portal stays open for another try.
+  portal.setPreSaveConfigCallback([]() {
+    activePortal->setBreakAfterConfig(activePortal->savingWithoutNetwork());
+  });
   portal.setConfigPortalTimeout(PortalTimeoutSeconds);
 
   if (pageCount > 0)
@@ -169,9 +179,24 @@ void joinWifi(){
   }
   activePortal = NULL;
 
+  // The fields hold what the portal saved, or what they started with
+  for (size_t i = 0; i < count; i++)
+  {
+    const BridgeSetting& setting = settingAt(i);
+    strlcpy(setting.value, fields[i]->getValue(), setting.size);
+  }
+  // Without a required setting nothing is saved (only when the browser ignored the required fields)
+  bool settingsComplete = requiredSettingsSet();
+  if (shouldSaveSettings && settingsComplete)
+  {
+    trc(F("saving config"));
+    saveSettings();
+  }
+
   if (!connected)
   {
-    trc(F("failed to connect and hit timeout"));
+    // The portal timed out, or it was saved without a Wi-Fi network
+    trc(F("Not connected to Wi-Fi, restarting"));
     digitalWrite(LED_BUILTIN, HIGH);
     delay(3000);
     // Reset and try again
@@ -180,21 +205,10 @@ void joinWifi(){
   }
   trc(F("connected...yeey :)"));
 
-  for (size_t i = 0; i < count; i++)
+  if (!settingsComplete)
   {
-    const BridgeSetting& setting = settingAt(i);
-    strlcpy(setting.value, fields[i]->getValue(), setting.size);
-  }
-  if (!requiredSettingsSet())
-  {
-    // Only when the browser ignored the required fields: don't save, open the portal again
     trc(F("A required setting is still empty, restarting into the setup portal"));
     delay(1000);
     ESP.restart();
-  }
-  if (shouldSaveSettings)
-  {
-    trc(F("saving config"));
-    saveSettings();
   }
 }
