@@ -1,7 +1,6 @@
 #include "Network.h"
 
 #include <ArduinoOTA.h>
-#include <ESP32SSDP.h>
 #include <ESPmDNS.h>
 #include <FS.h>
 #include <SPIFFS.h>
@@ -10,6 +9,7 @@
 
 #include "Log.h"
 #include "Mqtt.h"
+#include "SsdpResponder.h"
 
 WebServer HTTP(80);
 
@@ -138,12 +138,46 @@ void mountfs(){
   }
 }
 
+// What SSDP shows (strings kept for as long as the responder runs)
+static char ssdpUuid[40];
+static char ssdpSerialNumber[20];
+static char ssdpPresentationUrl[48];
+
+static void startSsdpResponder(){
+  uint64_t efuseMac = ESP.getEfuseMac();
+  uint8_t mac[6];
+  for (int i = 0; i < 6; i++)
+  {
+    mac[i] = (efuseMac >> (8 * i)) & 0xFF;
+  }
+  ssdp::formatUuid(ssdpUuid, sizeof(ssdpUuid), mac);
+  snprintf(ssdpSerialNumber, sizeof(ssdpSerialNumber), "%s", WiFi.macAddress().c_str());
+  snprintf(ssdpPresentationUrl, sizeof(ssdpPresentationUrl), "http://%s/index.html", WiFi.localIP().toString().c_str());
+
+  ssdp::Device device = {};
+  device.uuid = ssdpUuid;
+  device.deviceType = "upnp:rootdevice";
+  device.friendlyName = Hostname;
+  device.presentationUrl = ssdpPresentationUrl;
+  device.serialNumber = ssdpSerialNumber;
+  device.modelName = "ESP32";
+  device.modelNumber = firmware;
+  device.modelUrl = "https://github.com/maragelis/ParadoxMqtt32";
+  device.manufacturer = "PM ELECTRONICS";
+  device.manufacturerUrl = "https://github.com/maragelis/";
+  device.serverName = "Arduino/1.0";
+  device.descriptionPath = "description.xml";
+  device.httpPort = 80;
+  startSsdp(device);
+}
+
 void StartSSDP(){
   if (WiFi.waitForConnectResult() == WL_CONNECTED) {
     Debug.printf("Starting HTTP...\n");
 
     HTTP.on("/description.xml", HTTP_GET, []() {
-      SSDP.schema(HTTP.client());
+      HTTP.sendHeader("Access-Control-Allow-Origin", "*");
+      HTTP.send(200, "text/xml", ssdpDescription());
     });
     HTTP.on("/", HTTP_GET, []() {
       HTTP.send(200, "text/plain", Hostname);
@@ -151,18 +185,7 @@ void StartSSDP(){
     HTTP.begin();
 
     Debug.printf("Starting SSDP...\n");
-    SSDP.setSchemaURL(F("description.xml"));
-    SSDP.setDeviceType(F("upnp:rootdevice"));
-    SSDP.setHTTPPort(80);
-    SSDP.setName(Hostname);
-    SSDP.setSerialNumber(WiFi.macAddress());
-    SSDP.setURL(String("http://") + WiFi.localIP().toString().c_str() + "/index.html");
-    SSDP.setModelName(F("ESP32"));
-    SSDP.setModelNumber(firmware);
-    SSDP.setModelURL(F("https://github.com/maragelis/ParadoxMqtt32"));
-    SSDP.setManufacturer(F("PM ELECTRONICS"));
-    SSDP.setManufacturerURL(F("https://github.com/maragelis/"));
-    SSDP.begin();
+    startSsdpResponder();
 
     if (!MDNS.begin(Hostname)) {
       trc(F("Error setting up MDNS responder!"));

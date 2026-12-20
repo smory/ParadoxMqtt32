@@ -211,10 +211,10 @@ Otherwise it behaves like the normal build.
 - `src/`: the firmware. `main.cpp` (setup and loop), `main.h` (settings), `PanelLink` (serial frames), `PanelCommands`
   (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
   `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `Network` (Wi-Fi portal, settings,
-  HTTP/SSDP/mDNS, OTA), `ParadoxEvents` (event descriptions).
+  HTTP/mDNS, OTA), `SsdpResponder` (UPnP discovery), `ParadoxEvents` (event descriptions).
 - `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing, without Arduino
-  dependencies. `lib/HassDiscovery`: the discovery messages.
-- `test/`: unit tests for both libraries, run on the computer with `pio test -e native`.
+  dependencies. `lib/HassDiscovery`: the discovery messages. `lib/SsdpProtocol`: the SSDP messages.
+- `test/`: unit tests for these libraries, run on the computer with `pio test -e native`.
 
 Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmInterface/pai).
 

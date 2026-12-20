@@ -23,9 +23,11 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
 - `src/PanelLink`: serial frames to and from the panel. `src/PanelCommands`: login, status, control and set date.
   `src/PanelEvents`: panel events published on MQTT. `src/ArmState`: arm state for Home Assistant and HomeKit.
 - `src/CommandHandler`: messages on the in topic. `src/Mqtt`: broker connection and publishing.
-  `src/Network`: Wi‑Fi and the WiFiManager setup portal, saved settings, HTTP/SSDP/mDNS, OTA. `src/Log`: trace output.
+  `src/Network`: Wi‑Fi and the WiFiManager setup portal, saved settings, HTTP/mDNS, OTA. `src/SsdpResponder`: SSDP.
+  `src/Log`: trace output.
 - `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
 - `lib/ParadoxProtocol`: frame layouts, status parsing, labels and command parsing, with no Arduino dependencies.
+  `lib/HassDiscovery` and `lib/SsdpProtocol`: Home Assistant discovery and SSDP messages, also without Arduino dependencies.
 - `lib/Simple-Timer-Library-master`: vendored library.
 - `platformio.ini`: `espressif32@3.5.0` is pinned on purpose (newer cores break AsyncTCP‑esphome). Don't bump it.
 

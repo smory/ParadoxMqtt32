@@ -10,6 +10,7 @@
 //   Discovery      Home Assistant MQTT discovery
 //   Mqtt           broker connection and publishing
 //   Network        Wi-Fi setup portal, saved settings, HTTP/SSDP/mDNS, OTA
+//   SsdpResponder  UPnP discovery (lib/SsdpProtocol: the messages)
 //   lib/ParadoxProtocol  frame layouts and parsing (unit tested: pio test -e native)
 #include <ArduinoOTA.h>
 #include <SimpleTimer.h>
@@ -25,6 +26,7 @@
 #include "PanelEvents.h"
 #include "PanelInfo.h"
 #include "PanelLink.h"
+#include "SsdpResponder.h"
 #include "Zones.h"
 
 bool TRACE = 0;
@@ -109,6 +111,7 @@ void loop() {
   }
 
   HTTP.handleClient();
+  handleSsdp();
   handleMqttKeepAlive();
   if (ArmStateRefresh > 0)
     timer.run();
