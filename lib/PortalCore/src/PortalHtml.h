@@ -1,0 +1,167 @@
+// The portal's pages as HTML: the frame around every page, the building blocks of a page (cards, notes, forms,
+// fields) and the content of the built-in pages. Everything is written piece by piece through an HtmlWriter, so
+// a page never has to fit in memory. The pages use only the style sheet and script below: no inline styles or
+// scripts (the portal's content security policy forbids them) and nothing from the internet (the setup access
+// point has none).
+//
+// A new page is put together from the building blocks: see the write...() functions of the built-in pages.
+#ifndef PORTAL_HTML_H
+#define PORTAL_HTML_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "PortalForm.h"
+
+namespace portal {
+
+extern const char kStyleSheet[];  // served as /portal.css
+extern const char kScript[];      // served as /portal.js
+
+// Collects HTML in a small buffer and hands it on in pieces.
+class HtmlWriter {
+ public:
+  typedef void (*Sink)(void* context, const char* data, size_t size);
+
+  HtmlWriter(Sink sink, void* context);
+
+  // HTML as it is. Only for markup written in the source code.
+  HtmlWriter& raw(const char* html);
+  // Text or an attribute value, with & < > " ' escaped. Everything that isn't fixed markup goes through here:
+  // settings, Wi-Fi network names, what a form posted.
+  HtmlWriter& text(const char* value);
+  HtmlWriter& number(long value);
+  // Hand on what is still in the buffer. Call once at the end of the page.
+  void flush();
+
+ private:
+  void put(const char* data, size_t size);
+
+  static const size_t kBufferSize = 512;
+  Sink sink_;
+  void* context_;
+  size_t used_;
+  char buffer_[kBufferSize];
+};
+
+// ---- The frame of a page
+
+struct NavItem {
+  const char* path;
+  const char* title;
+};
+
+struct Frame {
+  const char* device;      // the bridge's host name, in the header
+  const char* version;     // of the firmware: in the footer, and in the style sheet's address so a new firmware
+                           // isn't shown with the old one's cached style sheet
+  const char* title;       // the page's heading
+  const NavItem* nav;      // the pages in the menu; none while the portal is locked
+  size_t navCount;
+  const char* activePath;  // the menu entry to mark; NULL for none
+  const char* formToken;   // the session's form token; NULL while locked (then there is no Lock button)
+  uint32_t lockSeconds;    // time until the portal locks, for the countdown next to the Lock button
+  uint16_t reloadSeconds;  // open the portal again after this long (the bridge is restarting); 0 for never
+};
+
+void writePageBegin(HtmlWriter& page, const Frame& frame);
+void writePageEnd(HtmlWriter& page, const Frame& frame);
+
+// ---- Building blocks
+
+enum class NoteKind { Info, Good, Warning, Error };
+void writeNote(HtmlWriter& page, NoteKind kind, const char* text);
+
+// A box with a heading. intro: a sentence under the heading, NULL for none.
+void writeCardBegin(HtmlWriter& page, const char* title, const char* intro);
+void writeCardEnd(HtmlWriter& page);
+
+// A form that posts to action. Every form needs the session's form token (see Session::formTokenMatches), which
+// it posts as kFieldFormToken.
+extern const char kFieldFormToken[];
+void writeFormBegin(HtmlWriter& page, const char* action, const char* formToken);
+// The form's button, with a hint next to it (NULL for none).
+void writeFormEnd(HtmlWriter& page, const char* button, const char* hint);
+
+// A field with its label and help. value: what the input shows. For a Password field it is ignored: the page
+// never carries a saved secret (anyone at the unlocked browser could read it in the page source). Instead,
+// secretSaved says that one is saved: the field then explains that leaving it empty keeps it, and a checkbox
+// named <name>_clear removes it.
+void writeField(HtmlWriter& page, const Field& field, const char* value, bool secretSaved);
+
+// A list of label and value pairs.
+void writeFactsBegin(HtmlWriter& page);
+void writeFact(HtmlWriter& page, const char* label, const char* value);
+void writeFactsEnd(HtmlWriter& page);
+
+// ---- The built-in pages
+
+enum class PasswordState {
+  NotSet,      // new board, or a board whose earlier firmware had no portal password: an empty password unlocks
+  Set,
+  Unreadable,  // one is stored, but this board can't read it (see portal::PasswordCheck)
+};
+
+extern const char kFieldPassword[];         // "password" of the unlock form and of the new-password fields
+extern const char kFieldPasswordRepeat[];
+extern const char kFieldPasswordCurrent[];
+
+struct LoginView {
+  PasswordState password;
+  bool cryptoWorks;        // false: the board's crypto self-test failed, no password can be checked
+  bool wrongPassword;      // the password just tried was wrong
+  uint32_t waitSeconds;    // too many wrong passwords: time until the next try, 0 for none
+  uint32_t unlockMinutes;  // how long the portal stays unlocked without use
+};
+void writeLogin(HtmlWriter& page, const LoginView& view);
+
+// The fields for a new portal password. askCurrent: also ask for the current one (when changing it).
+void writeNewPasswordFields(HtmlWriter& page, bool askCurrent);
+
+extern const char kFieldWifiChoice[];    // "keep", "other" or "ssid:<network name>"
+extern const char kFieldWifiSsid[];      // the name typed for "other"
+extern const char kFieldWifiPassword[];
+extern const char kWifiKeep[];
+extern const char kWifiOther[];
+extern const char kWifiSsidPrefix[];
+
+struct WifiNetwork {
+  char ssid[33];
+  int8_t rssi;   // dBm
+  bool secured;  // needs a password
+};
+
+struct WifiView {
+  const char* savedSsid;        // the network the bridge uses now; "" for none
+  const WifiNetwork* networks;  // found by the last scan, strongest first
+  size_t networkCount;
+  bool scanned;                 // a scan was done (so an empty list means none found)
+  const char* chosen;           // the posted choice when showing a rejected form again; NULL otherwise
+  const char* typedSsid;        // ...and the posted name; NULL otherwise
+  const char* scanLink;         // address that shows this page with a fresh scan
+};
+void writeWifiFields(HtmlWriter& page, const WifiView& view);
+
+struct StatusView {
+  uint32_t uptimeSeconds;
+  uint32_t freeMemory;       // bytes
+  bool setupMode;            // the bridge is its own access point, not on a network
+  const char* wifiNetwork;   // "" when none
+  int wifiSignal;            // dBm
+  const char* address;
+  const char* hostName;
+  const char* mqttServer;    // "" when not set
+  const char* mqttPort;
+  bool mqttConnected;
+  const char* panelModel;    // NULL until the panel was seen
+  const char* panelFirmware;
+};
+void writeStatus(HtmlWriter& page, const StatusView& view);
+
+// After a save: what was saved, and that the portal is locked again. restarting: the bridge restarts to use the
+// new settings, and the page loads the portal again after a while.
+void writeSaved(HtmlWriter& page, const char* message, bool restarting);
+
+}  // namespace portal
+
+#endif

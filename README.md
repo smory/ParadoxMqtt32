@@ -246,8 +246,9 @@ Otherwise it behaves like the normal build.
   `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `BridgeSettings` (settings in the portal and
   `/config.json`), `SetupPortal` (WiFiManager portal), `NetworkSetup` (Wi-Fi and MQTT start-up, HTTP/mDNS, OTA),
   `ParadoxEvents` (event descriptions).
-- `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing, without Arduino
-  dependencies. `lib/HassDiscovery`: the discovery messages.
+- `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing. `lib/HassDiscovery`:
+  the discovery messages. `lib/PortalCore`: the portal's lock, password rules, form fields and HTML. All without
+  Arduino dependencies.
 - `test/`: unit tests for these libraries, run on the computer with `pio test -e native`.
 
 ### Adding to the setup portal

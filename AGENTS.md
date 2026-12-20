@@ -28,6 +28,8 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
 - `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
 - `lib/ParadoxProtocol`: frame layouts, status parsing, labels and command parsing, with no Arduino dependencies.
   `lib/HassDiscovery`: Home Assistant discovery messages, also without Arduino dependencies.
+  `lib/PortalCore`: the portal's lock, password rules and record, form fields and HTML, also without Arduino
+  dependencies.
 - `lib/Simple-Timer-Library-master`: vendored library.
 - `platformio.ini`: the platform is pinned to an exact version (`espressif32@9.0.0`, Arduino core 4.0). Update it only on
   purpose, then check the core's changes that don't show as build errors (Arduino core 3 moved UART2's default pins, and
@@ -47,7 +49,7 @@ it reports "No response from device"). After an OTA update the board may take a 
 fails.
 
 ```sh
-pio test -e native # unit tests for lib/ParadoxProtocol, on this computer
+pio test -e native # unit tests for the libraries in lib/, on this computer
 ```
 
 Check changes by running the tests, building both envs and testing on the device. Tests use made‑up frames only (see Security).
