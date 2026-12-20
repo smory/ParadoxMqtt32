@@ -40,14 +40,19 @@ The firmware version is the short git commit hash of the build (with `-dirty` fo
 reports it at start on the status topic (`{"firmware":"SYSTEM <version>"}`) and in Home Assistant.
 
 `platformio.ini` pins the platform to an exact version, `espressif32@9.0.0` (Arduino core 4.0, ESP-IDF 6.1), so a
-build doesn't change with a new release. The flash layout is in `partitions.csv`: two 1.25 MB app slots for OTA and
-1.44 MB SPIFFS for the settings. It is the layout boards flashed with older builds (Arduino core 1.0.6) already have,
-so neither an OTA update nor a USB flash loses the saved settings. The firmware fills about 95 % of an app slot.
+build doesn't change with a new release. The flash layout is in `partitions.csv`: two 1.875 MB app slots for OTA,
+128 KB SPIFFS for the settings and 64 KB for a core dump. The firmware fills about two thirds of an app slot.
 
-**Updating a board that runs a build on Arduino core 1.0.6:** an OTA update keeps the board's old bootloader, which
-ESP-IDF supports, but the jump is large. Do the first update when you can reach the board with a USB cable, in case
-it doesn't come back; flashing over USB also installs the new bootloader. The MQTT settings stay (SPIFFS keeps its
-format). If the board doesn't find the saved Wi-Fi after the update, it opens the setup access point.
+**Updating a board flashed with an older build** (1.25 MB app slots, for example any build on Arduino core 1.0.6):
+OTA updates can't change the flash layout, so flash the board once over USB, after erasing it:
+
+```sh
+pio run -t erase --upload-port <serial port>
+pio run -t upload --upload-port <serial port>
+```
+
+The board then starts like a new one: set up Wi-Fi and MQTT again in the setup portal (see Setup). Without the erase,
+it would keep its Wi-Fi but lose the MQTT settings, and wait for the default broker instead of opening the portal.
 
 ## Setup
 

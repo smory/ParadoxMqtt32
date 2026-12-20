@@ -32,8 +32,8 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
 - `lib/Simple-Timer-Library-master`: vendored library.
 - `platformio.ini`: the platform is pinned to an exact version (`espressif32@9.0.0`, Arduino core 4.0). Update it only on
   purpose, then check the core's changes that don't show as build errors (Arduino core 3 moved UART2's default pins, and
-  `WiFi.setHostname()` only works before the interface exists). `partitions.csv` is the flash layout the boards have:
-  don't change it (OTA can't change it, and a USB flash with another layout reformats SPIFFS and loses the settings).
+  `WiFi.setHostname()` only works before the interface exists). `partitions.csv` is the flash layout (1.875 MB app slots).
+  Don't change it casually: OTA can't change a board's layout, so every board would need an erase and a USB flash.
 - Project headers must not share a name with a header of the core or its libraries (core 3 and later have `Network.h`).
 
 ## Build and flash
