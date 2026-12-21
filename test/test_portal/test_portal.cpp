@@ -5,6 +5,7 @@
 #include <PortalPassword.h>
 #include <PortalSession.h>
 #include <PortalText.h>
+#include <SealedText.h>
 #include <string.h>
 #include <string>
 #include <unity.h>
@@ -612,35 +613,81 @@ static void test_wifi_fields_without_a_saved_network() {
   TEST_ASSERT_TRUE(contains(html, "value=\"Hidden one\""));
 }
 
-static void test_status_page() {
-  portal::StatusView view = {93784, 150 * 1024, false, "Home", -67, "192.168.1.20", "paradox32CTL",
-                             "broker.example", "1883", true, "MG5050", "4.92 (build 4)"};
+static std::string statusPage(const portal::StatusView& view) {
   std::string html;
   portal::HtmlWriter page(collect, &html);
   portal::writeStatus(page, view);
   page.flush();
+  return html;
+}
+
+static void test_status_page() {
+  portal::BrokerView brokers[] = {
+      {"MQTT broker (unencrypted)", true, "broker.example", "1883", true, NULL, NULL, false},
+      {"MQTT broker (encrypted)", false, "", "8883", false, NULL, NULL, false},
+  };
+  portal::StatusView view = {93784, 150 * 1024, false, "Home", -67, "192.168.1.20", "paradox32CTL",
+                             brokers,  2,       "MG5050", "4.92 (build 4)"};
+  std::string html = statusPage(view);
   TEST_ASSERT_TRUE(contains(html, "<dd>1 d 2 h</dd>"));
   TEST_ASSERT_TRUE(contains(html, "<dd>150 KB</dd>"));
   TEST_ASSERT_TRUE(contains(html, "<dd>good (-67 dBm)</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<h2>MQTT broker (unencrypted)</h2>"));
   TEST_ASSERT_TRUE(contains(html, "<dd>broker.example:1883</dd>"));
   TEST_ASSERT_TRUE(contains(html, "<dd>Connected</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<h2>MQTT broker (encrypted)</h2>"));
+  TEST_ASSERT_TRUE(contains(html, "<dd>Switched off</dd>"));
   TEST_ASSERT_TRUE(contains(html, "<dd>MG5050</dd>"));
   TEST_ASSERT_FALSE(contains(html, "class=\"note"));
 
-  view.mqttConnected = false;
+  brokers[0].connected = false;
   view.panelModel = NULL;
-  html.clear();
-  portal::writeStatus(page, view);
-  page.flush();
-  TEST_ASSERT_TRUE(contains(html, "isn&#39;t connected to the MQTT broker"));
+  html = statusPage(view);
+  TEST_ASSERT_TRUE(contains(html, "MQTT broker (unencrypted): not connected. The bridge keeps trying."));
+  TEST_ASSERT_TRUE(contains(html, "<dd>Not connected</dd>"));
   TEST_ASSERT_TRUE(contains(html, "Not known yet"));
 
-  view.mqttServer = "";
-  html.clear();
-  portal::writeStatus(page, view);
-  page.flush();
-  TEST_ASSERT_TRUE(contains(html, "No MQTT server is set"));
-  TEST_ASSERT_TRUE(contains(html, "<dd>Not set</dd>"));
+  // On the setup access point the bridge isn't on a network: no point in saying it isn't connected
+  view.setupMode = true;
+  TEST_ASSERT_FALSE(contains(statusPage(view), "class=\"note"));
+  view.setupMode = false;
+
+  brokers[0].on = false;
+  html = statusPage(view);
+  TEST_ASSERT_TRUE(contains(html, "No MQTT connection is switched on"));
+}
+
+static void test_status_page_with_two_brokers() {
+  portal::BrokerView brokers[] = {
+      {"MQTT broker (unencrypted)", true, "192.0.2.10", "1883", true, NULL, NULL, false},
+      {"MQTT broker (encrypted)", true, "broker.example", "8883", false,
+       "The broker didn't accept the user name or the password.", "From the settings, valid until 2027-03-09", false},
+  };
+  portal::StatusView view = {60, 150 * 1024, false, "Home", -50, "192.168.1.20", "paradox32CTL",
+                             brokers, 2, NULL, NULL};
+  std::string html = statusPage(view);
+  TEST_ASSERT_TRUE(contains(html, "<dd>192.0.2.10:1883</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<dd>broker.example:8883</dd>"));
+  // Only the one that is down gets a note, with the reason
+  TEST_ASSERT_FALSE(contains(html, "MQTT broker (unencrypted): not connected"));
+  TEST_ASSERT_TRUE(contains(html, "MQTT broker (encrypted): not connected. The broker didn&#39;t accept the user "
+                                  "name or the password."));
+  TEST_ASSERT_TRUE(contains(html, "<dt>Certificate</dt><dd>From the settings, valid until 2027-03-09</dd>"));
+  TEST_ASSERT_FALSE(contains(html, "expires soon"));
+
+  // A certificate that needs attention is at the top as well
+  brokers[1].connected = true;
+  brokers[1].problem = "";
+  brokers[1].certificate = "From the settings, valid until 2027-03-09 (12 days left)";
+  brokers[1].certificateWarning = true;
+  html = statusPage(view);
+  TEST_ASSERT_TRUE(contains(html, "class=\"note warn\">MQTT broker (encrypted): the certificate expires soon. From "
+                                  "the settings, valid until 2027-03-09 (12 days left).</p>"));
+  TEST_ASSERT_FALSE(contains(html, "not connected"));
+
+  // A switched-on connection without a server
+  brokers[1].server = "";
+  TEST_ASSERT_TRUE(contains(statusPage(view), "<dd>Not set</dd>"));
 }
 
 static void test_saved_page() {
@@ -651,6 +698,238 @@ static void test_saved_page() {
   TEST_ASSERT_TRUE(contains(html, "The MQTT settings are saved."));
   TEST_ASSERT_TRUE(contains(html, "restarting"));
   TEST_ASSERT_TRUE(contains(html, "href=\"/login\""));
+}
+
+// ---- Checkboxes and certificates
+
+static const char kPem[] =
+    "-----BEGIN CERTIFICATE-----\n"
+    "TUFERSBVUCBCWVRFUyBGT1IgQSBURVNUIE9OTFk6IE5PVCBBIFJFQUwgQ0VSVA==\n"
+    "QU5PVEhFUiBMSU5FIE9GIEJBU0U2NA==\n"
+    "-----END CERTIFICATE-----";
+
+static const portal::Field kSwitch = {"mqtt_tls", "Use the encrypted connection", "Help text",
+                                      portal::FieldType::Checkbox, false, 1, 0, 0};
+static const portal::Field kCertificates = {"mqtt_tls_cert", "Broker's certificate", "Help text",
+                                            portal::FieldType::Certificates, false, 4096, 0, 0};
+
+static void test_checkbox_values() {
+  using portal::FieldProblem;
+  TEST_ASSERT_TRUE(portal::checkboxOn("1"));
+  TEST_ASSERT_FALSE(portal::checkboxOn("0"));
+  TEST_ASSERT_FALSE(portal::checkboxOn(""));
+  TEST_ASSERT_FALSE(portal::checkboxOn("on"));
+  TEST_ASSERT_FALSE(portal::checkboxOn(NULL));
+  TEST_ASSERT_TRUE(FieldProblem::None == portal::checkField(kSwitch, "1"));
+  TEST_ASSERT_TRUE(FieldProblem::None == portal::checkField(kSwitch, "0"));
+  TEST_ASSERT_TRUE(FieldProblem::None == portal::checkField(kSwitch, ""));  // not ticked: nothing is posted
+  TEST_ASSERT_TRUE(FieldProblem::BadCharacter == portal::checkField(kSwitch, "yes"));
+}
+
+static void test_looks_like_certificates() {
+  TEST_ASSERT_TRUE(portal::looksLikeCertificates(kPem));
+  std::string two = std::string(kPem) + "\n" + kPem + "\n";
+  TEST_ASSERT_TRUE(portal::looksLikeCertificates(two.c_str()));
+  // As a browser posts a text box, and with the odd empty line and space
+  TEST_ASSERT_TRUE(portal::looksLikeCertificates("\r\n  -----BEGIN CERTIFICATE-----\r\nQUJD\r\n\r\nREVG \r\n"
+                                                 "-----END CERTIFICATE-----\r\n\r\n"));
+
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates(""));
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates("QUJD"));                                         // no frame
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates("-----BEGIN CERTIFICATE-----\nQUJD\n"));          // no end
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates("-----BEGIN CERTIFICATE-----\n"
+                                                  "-----END CERTIFICATE-----"));                    // empty
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates("-----BEGIN CERTIFICATE-----\nQU JD\n"
+                                                  "-----END CERTIFICATE-----"));                    // not base64
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates("-----BEGIN CERTIFICATE-----\nQUJD\n"
+                                                  "-----END CERTIFICATE-----\nmore text"));         // something after
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates("subject=CN=broker\n-----BEGIN CERTIFICATE-----\nQUJD\n"
+                                                  "-----END CERTIFICATE-----"));                    // ...or before
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates("-----BEGIN X509 CRL-----\nQUJD\n-----END X509 CRL-----"));
+}
+
+static void test_check_certificates_field() {
+  using portal::FieldProblem;
+  TEST_ASSERT_TRUE(FieldProblem::None == portal::checkField(kCertificates, ""));  // not required
+  TEST_ASSERT_TRUE(FieldProblem::None == portal::checkField(kCertificates, kPem));
+  TEST_ASSERT_TRUE(FieldProblem::NotCertificates == portal::checkField(kCertificates, "not a certificate"));
+  TEST_ASSERT_TRUE(FieldProblem::PrivateKey ==
+                   portal::checkField(kCertificates, "-----BEGIN PRIVATE KEY-----\nQUJD\n-----END PRIVATE KEY-----"));
+  TEST_ASSERT_TRUE(FieldProblem::PrivateKey ==
+                   portal::checkField(kCertificates, (std::string(kPem) + "\n-----BEGIN EC PRIVATE KEY-----\nQUJD\n"
+                                                                          "-----END EC PRIVATE KEY-----")
+                                                         .c_str()));
+  std::string tooLong = "-----BEGIN CERTIFICATE-----\n" + std::string(4096, 'A') + "\n-----END CERTIFICATE-----";
+  TEST_ASSERT_TRUE(FieldProblem::TooLong == portal::checkField(kCertificates, tooLong.c_str()));
+
+  char text[160];
+  portal::describeProblem(kCertificates, FieldProblem::NotCertificates, text, sizeof(text));
+  TEST_ASSERT_NOT_NULL(strstr(text, "BEGIN CERTIFICATE"));
+  TEST_ASSERT_TRUE(strlen(text) < sizeof(text) - 1);  // fits the portal's message
+  portal::describeProblem(kCertificates, FieldProblem::PrivateKey, text, sizeof(text));
+  TEST_ASSERT_NOT_NULL(strstr(text, "private key"));
+}
+
+static void test_tidy_pem() {
+  char text[] = "\r\n  -----BEGIN CERTIFICATE-----\r\nQUJD \r\n\r\n\tREVG\r\n-----END CERTIFICATE-----\r\n\r\n";
+  portal::tidyPem(text);
+  TEST_ASSERT_EQUAL_STRING("-----BEGIN CERTIFICATE-----\nQUJD\nREVG\n-----END CERTIFICATE-----", text);
+
+  char tidy[sizeof(kPem)];
+  strcpy(tidy, kPem);
+  portal::tidyPem(tidy);
+  TEST_ASSERT_EQUAL_STRING(kPem, tidy);  // nothing to do
+
+  char empty[] = " \r\n ";
+  portal::tidyPem(empty);
+  TEST_ASSERT_EQUAL_STRING("", empty);
+}
+
+static void test_checkbox_field() {
+  std::string html;
+  portal::HtmlWriter page(collect, &html);
+  portal::writeField(page, kSwitch, "1", false);
+  page.flush();
+  TEST_ASSERT_TRUE(contains(html, "<input type=\"checkbox\" name=\"mqtt_tls\" value=\"1\" checked>"));
+  TEST_ASSERT_TRUE(contains(html, "Use the encrypted connection</label>"));
+  TEST_ASSERT_TRUE(contains(html, "<small>Help text</small>"));
+
+  html.clear();
+  portal::writeField(page, kSwitch, "0", false);
+  page.flush();
+  TEST_ASSERT_TRUE(contains(html, "name=\"mqtt_tls\" value=\"1\">"));
+  TEST_ASSERT_FALSE(contains(html, "checked"));
+}
+
+static void test_certificates_field() {
+  std::string html;
+  portal::HtmlWriter page(collect, &html);
+  portal::writeField(page, kCertificates, kPem, false);
+  page.flush();
+  TEST_ASSERT_TRUE(contains(html, "<textarea name=\"mqtt_tls_cert\" maxlength=\"4096\""));
+  TEST_ASSERT_TRUE(contains(html, (std::string(">\n") + kPem + "</textarea>").c_str()));
+  TEST_ASSERT_FALSE(contains(html, " required"));
+
+  // Whatever is in it stays text
+  html.clear();
+  portal::writeField(page, kCertificates, "</textarea><script>alert(1)</script>", false);
+  page.flush();
+  TEST_ASSERT_FALSE(contains(html, "<script>"));
+  TEST_ASSERT_TRUE(contains(html, "&lt;/textarea&gt;"));
+}
+
+// ---- SealedText
+
+static void test_sealed_text_round_trip() {
+  FakeCrypto crypto;
+  char stored[portal::kSealedLabelMaxLength * 2 + 512];
+  char opened[50];
+  TEST_ASSERT_TRUE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "s3cret pass", 49, stored, sizeof(stored)));
+  TEST_ASSERT_EQUAL(portal::sealedTextLength("mqtt_password", 49), strlen(stored));
+  TEST_ASSERT_NULL(strstr(stored, "s3cret"));
+  TEST_ASSERT_TRUE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 49, opened, sizeof(opened)));
+  TEST_ASSERT_EQUAL_STRING("s3cret pass", opened);
+
+  // The empty text and the longest one
+  TEST_ASSERT_TRUE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "", 49, stored, sizeof(stored)));
+  TEST_ASSERT_TRUE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 49, opened, sizeof(opened)));
+  TEST_ASSERT_EQUAL_STRING("", opened);
+  std::string longest(49, 'x');
+  TEST_ASSERT_TRUE(
+      portal::sealText(crypto, "mqtt-login", "mqtt_password", longest.c_str(), 49, stored, sizeof(stored)));
+  TEST_ASSERT_TRUE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 49, opened, sizeof(opened)));
+  TEST_ASSERT_EQUAL_STRING(longest.c_str(), opened);
+}
+
+static void test_sealed_text_hides_the_length() {
+  FakeCrypto crypto;
+  char shortOne[512];
+  char longOne[512];
+  TEST_ASSERT_TRUE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "a", 49, shortOne, sizeof(shortOne)));
+  TEST_ASSERT_TRUE(portal::sealText(crypto, "mqtt-login", "mqtt_password", std::string(49, 'a').c_str(), 49, longOne,
+                                    sizeof(longOne)));
+  TEST_ASSERT_EQUAL(strlen(shortOne), strlen(longOne));
+  // The same text is stored differently each time
+  char again[512];
+  TEST_ASSERT_TRUE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "a", 49, again, sizeof(again)));
+  TEST_ASSERT_TRUE(strcmp(shortOne, again) != 0);
+}
+
+static void test_sealed_text_opens_only_where_it_belongs() {
+  FakeCrypto crypto;
+  char stored[512];
+  char opened[50] = "left over";
+  TEST_ASSERT_TRUE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "s3cret", 49, stored, sizeof(stored)));
+
+  // Not in another setting's place: a password must not show up where a user name is shown. Labels of the same
+  // length, so only the label itself tells them apart.
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_passwore", stored, 49, opened, sizeof(opened)));
+  TEST_ASSERT_EQUAL_STRING("", opened);
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "another-purpose", "mqtt_password", stored, 49, opened, sizeof(opened)));
+  // A label that is the start of the right one, and one that starts with it
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_passwor", stored, 49, opened, sizeof(opened)));
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_password2", stored, 49, opened, sizeof(opened)));
+
+  FakeCrypto otherBoard;
+  otherBoard.boardKey = 0x33;
+  TEST_ASSERT_FALSE(portal::unsealText(otherBoard, "mqtt-login", "mqtt_password", stored, 49, opened, sizeof(opened)));
+
+  // Changed, cut short, or not sealed at all (a password an older firmware left as plain text)
+  std::string changed = stored;
+  changed[40] = changed[40] == '0' ? '1' : '0';
+  TEST_ASSERT_FALSE(
+      portal::unsealText(crypto, "mqtt-login", "mqtt_password", changed.c_str(), 49, opened, sizeof(opened)));
+  std::string cut(stored, strlen(stored) - 2);
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", cut.c_str(), 49, opened, sizeof(opened)));
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", "s3cret", 49, opened, sizeof(opened)));
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", NULL, 49, opened, sizeof(opened)));
+
+  TEST_ASSERT_TRUE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 49, opened, sizeof(opened)));
+  TEST_ASSERT_EQUAL_STRING("s3cret", opened);
+}
+
+static void test_sealed_text_survives_a_change_of_the_longest_length() {
+  FakeCrypto crypto;
+  char stored[512];
+  char opened[129] = "left over";
+
+  // Sealed when 49 bytes were the most: opens when more are allowed, and when fewer are but it still fits
+  TEST_ASSERT_TRUE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "s3cret pass", 49, stored, sizeof(stored)));
+  TEST_ASSERT_TRUE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 128, opened, sizeof(opened)));
+  TEST_ASSERT_EQUAL_STRING("s3cret pass", opened);
+  TEST_ASSERT_TRUE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 11, opened, sizeof(opened)));
+  TEST_ASSERT_EQUAL_STRING("s3cret pass", opened);
+  // ...but not when it is too long for what is allowed now: never cut short
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 10, opened, sizeof(opened)));
+  TEST_ASSERT_EQUAL_STRING("", opened);
+
+  // The longest text of the longest length
+  std::string longest(128, 'x');
+  TEST_ASSERT_TRUE(
+      portal::sealText(crypto, "mqtt-login", "mqtt_password", longest.c_str(), 128, stored, sizeof(stored)));
+  TEST_ASSERT_TRUE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 128, opened, sizeof(opened)));
+  TEST_ASSERT_EQUAL_STRING(longest.c_str(), opened);
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 49, opened, sizeof(opened)));
+}
+
+static void test_sealed_text_needs_working_crypto_and_room() {
+  FakeCrypto crypto;
+  char stored[512];
+  char opened[50];
+  TEST_ASSERT_FALSE(portal::sealText(crypto, "mqtt-login", "mqtt_password", std::string(50, 'x').c_str(), 49, stored,
+                                     sizeof(stored)));                                           // text too long
+  TEST_ASSERT_FALSE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "x", 49, stored, 100));  // out too small
+  TEST_ASSERT_FALSE(portal::sealText(crypto, "mqtt-login", "", "x", 49, stored, sizeof(stored)));    // no label
+  TEST_ASSERT_FALSE(portal::sealText(crypto, "mqtt-login", std::string(33, 'l').c_str(), "x", 49, stored,
+                                     sizeof(stored)));                                           // label too long
+  TEST_ASSERT_FALSE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "x", 129, stored, sizeof(stored)));
+
+  TEST_ASSERT_TRUE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "x", 49, stored, sizeof(stored)));
+  // out too small
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 49, opened, 49));
+  crypto.failing = true;
+  TEST_ASSERT_FALSE(portal::unsealText(crypto, "mqtt-login", "mqtt_password", stored, 49, opened, sizeof(opened)));
+  TEST_ASSERT_FALSE(portal::sealText(crypto, "mqtt-login", "mqtt_password", "x", 49, stored, sizeof(stored)));
 }
 
 int main() {
@@ -689,6 +968,18 @@ int main() {
   RUN_TEST(test_wifi_fields);
   RUN_TEST(test_wifi_fields_without_a_saved_network);
   RUN_TEST(test_status_page);
+  RUN_TEST(test_status_page_with_two_brokers);
   RUN_TEST(test_saved_page);
+  RUN_TEST(test_checkbox_values);
+  RUN_TEST(test_looks_like_certificates);
+  RUN_TEST(test_check_certificates_field);
+  RUN_TEST(test_tidy_pem);
+  RUN_TEST(test_checkbox_field);
+  RUN_TEST(test_certificates_field);
+  RUN_TEST(test_sealed_text_round_trip);
+  RUN_TEST(test_sealed_text_hides_the_length);
+  RUN_TEST(test_sealed_text_opens_only_where_it_belongs);
+  RUN_TEST(test_sealed_text_survives_a_change_of_the_longest_length);
+  RUN_TEST(test_sealed_text_needs_working_crypto_and_room);
   return UNITY_END();
 }

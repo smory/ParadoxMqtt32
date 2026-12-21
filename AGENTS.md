@@ -22,8 +22,10 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
 - `src/main.h`: compile‑time config (`Hostname`, `TZ_INFO`, panel pins, timing constants, `PanelRxBufferSize`, `PANEL_DEBUG`).
 - `src/PanelLink`: serial frames to and from the panel. `src/PanelCommands`: login, status, control and set date.
   `src/PanelEvents`: panel events published on MQTT. `src/ArmState`: arm state for Home Assistant and HomeKit.
-- `src/CommandHandler`: messages on the in topic. `src/Mqtt`: broker connection and publishing.
-  `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table, in groups).
+- `src/CommandHandler`: messages on the in topic. `src/Mqtt`: the broker connections (unencrypted and over TLS,
+  one or both) and publishing. `src/BrokerCertificate`: the certificates the encrypted broker's is checked against.
+  `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table, in groups and pages;
+  logins sealed).
   `src/Portal`: the web portal (lock, pages, forms; every request passes one gate). `src/PortalPages`: its own pages.
   `src/PortalAuth`: the portal password (`/portal.json`) and the lock. `src/DeviceCrypto`: keys bound to the board,
   for secrets kept on the flash. `src/WifiLink`: saved Wi‑Fi network, setup access point, search for networks.
@@ -31,8 +33,9 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
 - `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
 - `lib/ParadoxProtocol`: frame layouts, status parsing, labels and command parsing, with no Arduino dependencies.
   `lib/HassDiscovery`: Home Assistant discovery messages, also without Arduino dependencies.
-  `lib/PortalCore`: the portal's lock, password rules and record, form fields and HTML, also without Arduino
-  dependencies.
+  `lib/PortalCore`: the portal's lock, password rules and record, form fields, HTML and sealed text, also without
+  Arduino dependencies. `lib/MqttCore`: the logic of the broker connections (retry times, messages that arrive
+  twice, where a saved login may go, certificate dates, failure messages), also without Arduino dependencies.
 - `lib/Simple-Timer-Library-master`: vendored library.
 - `platformio.ini`: the platform is pinned to an exact version (`espressif32@9.0.0`, Arduino core 4.0). Update it only on
   purpose, then check the core's changes that don't show as build errors (Arduino core 3 moved UART2's default pins, and
@@ -89,6 +92,14 @@ Check changes by running the tests, building both envs and testing on the device
   styles or scripts. Logic that needs no board goes into `lib/PortalCore`, with tests.
 - Secrets kept on the flash are sealed with `deviceCrypto()` (`DeviceCrypto.h`), each kind under its own purpose name.
   Never rename the NVS secret or a purpose: sealed data on the boards depends on them. A page never carries a saved secret.
+  A setting that is a login is marked as sealed in the table, never written to `/config.json` as plain text.
+- `saveSettings()` changes only the file. The settings in use stay as they were at the start until the bridge
+  restarts, so a module never works with half old, half new settings: after a save, restart (`SavedRestart`).
+- Everything published goes through `mqttPublish()` or `sendMQTT()` (`Mqtt.h`), which reach every connected broker:
+  no module holds an MQTT client of its own. Connection tries happen only in the main loop, never inside a publish.
+- The encrypted connection always checks the broker's certificate and its name. Don't add a way around that
+  (`setInsecure()`, an "ignore certificate errors" setting). A saved password is sent only to the broker it was
+  saved for (`lib/MqttCore/MqttLogin.h`): a new setting that decides where a login goes belongs into that rule.
 - Each commit must build on its own (`pio run` and `pio run -e debug`) and pass `pio test -e native`. One logical change per commit, message in the imperative.
 
 ## Git

@@ -14,8 +14,8 @@
 //
 // Adding a page
 //
-// - Settings (text, numbers, passwords): no code here. Add them to the table in BridgeSettings.cpp; a new group
-//   there is a new page.
+// - Settings (text, numbers, passwords, checkboxes, certificates): no code here. Add them to the table in
+//   BridgeSettings.cpp; a new SettingPage there is a new page.
 // - A form of another kind: write its fields as a FormPart and put it on a FormPage:
 //
 //     class ArmModesPart : public FormPart { ... write(), check(), apply() ... };

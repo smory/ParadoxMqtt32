@@ -49,14 +49,14 @@ static hass::Device panelDevice(char* model, size_t modelSize, char* swVersion, 
 static void publishConfig(const char* component, const char* objectId, const char* payload){
   char topic[128];
   hass::configTopic(topic, sizeof(topic), HassDiscoveryPrefix, component, Hostname, objectId);
-  if (!client.publish(topic, payload, true))
+  if (!mqttPublish(topic, payload, true))
   {
     trc("Discovery publish failed: " + String(topic));
   }
 }
 
 void publishDiscovery(){
-  if (!UseHassDiscovery || !Hassio || !client.connected())
+  if (!UseHassDiscovery || !Hassio || !mqttConnected())
   {
     return;
   }
@@ -114,7 +114,7 @@ void publishDiscovery(){
       // Every time, not only when the definitions change: a clear skipped while MQTT was down would
       // otherwise never be sent, because the cache already matches the panel.
       publishConfig("binary_sensor", objectId, "");
-      client.publish(attributesTopic, "", true);  // drop a retained label too
+      mqttPublish(attributesTopic, "", true);  // drop a retained label too
       continue;
     }
     hassZoneTopic(stateTopic, sizeof(stateTopic), partition, zone, "");
@@ -132,7 +132,7 @@ void startDiscovery(){
     return;
   }
   snprintf(statusTopic, sizeof(statusTopic), "%s/status", HassDiscoveryPrefix);
-  client.subscribe(statusTopic);
+  mqttSubscribe(statusTopic);
   publishDiscovery();
 }
 

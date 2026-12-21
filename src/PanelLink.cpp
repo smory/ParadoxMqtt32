@@ -33,7 +33,7 @@ void publishRawBytes(const char* label, const byte* bytes, int length){
   }
   char rawTopic[64];
   snprintf(rawTopic, sizeof(rawTopic), "%s/status/raw", Hostname);
-  client.publish(rawTopic, buf, false);
+  mqttPublish(rawTopic, buf, false);
 }
 #endif
 
@@ -128,7 +128,8 @@ PanelReply readSerialQuick(byte expectedReply, unsigned long timeoutMs, int expe
     if (!readFrame())
     {
       // Everything received so far is read: only now the time counts. Handling an event can take seconds (its
-      // publish may wait for an MQTT reconnect), and a reply that arrived meanwhile is still in the buffer.
+      // publish may wait for a broker that is slow to take it), and a reply that arrived meanwhile is still in
+      // the buffer.
       if (millis() - waitStart > timeoutMs)
       {
         break;

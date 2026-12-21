@@ -46,19 +46,9 @@ void setup_wifi(){
   }
   trc(F("connected...yeey :)"));
 
-  trc(F("Setting Mqtt Server values"));
-  trc(F("mqtt_server : "));
-  trc(Mqtt_ServerAddress);
-  trc(F("mqtt_server_port : "));
-  trc(Mqtt_ServerPort);
-
-  trc(F("Setting Mqtt Server connection"));
-  unsigned int mqtt_port_x = atoi(Mqtt_ServerPort);
-  client.setServer(Mqtt_ServerAddress, mqtt_port_x);
-
-  // One try now. When it fails, the loop keeps trying (handleMqttKeepAlive), and the portal stays reachable to
-  // correct the broker's settings.
-  reconnect();
+  // One try now for every broker that is switched on. When it fails, the loop keeps trying
+  // (handleMqttKeepAlive), and the portal stays reachable to correct the broker's settings.
+  mqttConnectNow();
 
   Debug.println(F("WiFi connected"));
   Debug.print("IP address:");

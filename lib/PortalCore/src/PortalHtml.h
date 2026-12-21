@@ -83,10 +83,10 @@ void writeFormBegin(HtmlWriter& page, const char* action, const char* formToken)
 // The form's button, with a hint next to it (NULL for none).
 void writeFormEnd(HtmlWriter& page, const char* button, const char* hint);
 
-// A field with its label and help. value: what the input shows. For a Password field it is ignored: the page
-// never carries a saved secret (anyone at the unlocked browser could read it in the page source). Instead,
-// secretSaved says that one is saved: the field then explains that leaving it empty keeps it, and a checkbox
-// named <name>_clear removes it.
+// A field with its label and help. value: what the input shows (for a Checkbox, kCheckboxOn ticks it). For a
+// Password field it is ignored: the page never carries a saved secret (anyone at the unlocked browser could read
+// it in the page source). Instead, secretSaved says that one is saved: the field then explains that leaving it
+// empty keeps it, and a checkbox named <name>_clear removes it.
 void writeField(HtmlWriter& page, const Field& field, const char* value, bool secretSaved);
 
 // A list of label and value pairs.
@@ -142,6 +142,19 @@ struct WifiView {
 };
 void writeWifiFields(HtmlWriter& page, const WifiView& view);
 
+// One of the bridge's connections to an MQTT broker.
+struct BrokerView {
+  const char* title;    // "MQTT broker (unencrypted)"
+  bool on;              // the connection is switched on
+  const char* server;   // "" when not set
+  const char* port;
+  bool connected;
+  const char* problem;      // why it isn't connected, as far as known; NULL or "" otherwise
+  const char* certificate;  // what the broker's certificate is checked against, and until when that is valid;
+                            // NULL for a connection without one
+  bool certificateWarning;  // ...and it needs attention (it expires soon): then it is also shown at the top
+};
+
 struct StatusView {
   uint32_t uptimeSeconds;
   uint32_t freeMemory;       // bytes
@@ -150,9 +163,8 @@ struct StatusView {
   int wifiSignal;            // dBm
   const char* address;
   const char* hostName;
-  const char* mqttServer;    // "" when not set
-  const char* mqttPort;
-  bool mqttConnected;
+  const BrokerView* brokers;
+  size_t brokerCount;
   const char* panelModel;    // NULL until the panel was seen
   const char* panelFirmware;
 };

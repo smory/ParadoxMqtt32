@@ -8,14 +8,16 @@
 //   PanelInfo      panel model and firmware (from the login handshake, cached in /panel.json)
 //   CommandHandler messages on the in topic
 //   Discovery      Home Assistant MQTT discovery
-//   Mqtt           broker connection and publishing
-//   BridgeSettings settings the portal shows and /config.json keeps (MQTT broker)
+//   Mqtt           broker connections (unencrypted and over TLS) and publishing
+//   BrokerCertificate  the certificates the encrypted broker's is checked against
+//   BridgeSettings settings the portal shows and /config.json keeps (MQTT brokers; logins sealed)
 //   Portal         the web portal: lock, pages and forms (PortalPages: its own pages; PortalAuth: its password)
 //   DeviceCrypto   keys bound to this board, for what is kept secret on the flash
 //   WifiLink       saved Wi-Fi network, setup access point, search for networks
 //   NetworkSetup   start-up of Wi-Fi and MQTT, HTTP/mDNS, OTA
 //   lib/ParadoxProtocol  frame layouts and parsing (unit tested: pio test -e native)
 //   lib/PortalCore       the portal's logic and HTML, without Arduino (unit tested too)
+//   lib/MqttCore         the logic of the broker connections, without Arduino (unit tested too)
 #include <ArduinoOTA.h>
 #include <SimpleTimer.h>
 #include <WiFi.h>
@@ -83,13 +85,15 @@ void setup() {
   trc(F("serial monitor is up"));
   serial_flush_buffer();
 
+  // The board's key first: the saved MQTT logins are sealed with it. (Wi-Fi is switched on above: the random
+  // number generator needs the radio.)
+  deviceCryptoBegin();
   trc(F("Loading settings"));
   loadSettings();
   loadZoneDefinitions();
   loadPanelInfo();
 
-  client.setBufferSize(MqttBufferSize);
-  client.setCallback(onMqttMessage);
+  mqttBegin(onMqttMessage);
   onMqttConnected = startDiscovery;
   setup_wifi();
   startHttpAndMdns();
@@ -101,7 +105,6 @@ void setup() {
   char readymsg[64];
   sprintf(readymsg, " {\"firmware\":\"SYSTEM %s\"} ", firmware);
   sendCharMQTT(root_topicStatus, readymsg, false);
-  lastReconnectAttempt = 0;
   serial_flush_buffer();
   configTzTime(TZ_INFO, ntpServer);
 
@@ -120,8 +123,24 @@ void setup() {
     sendMQTT(root_topicStatus, "{\"status\":\"Portal password not set\"}", false);
   }
 
+  if (settingsHaveUnreadableSecrets())
+  {
+    sendMQTT(root_topicStatus, "{\"status\":\"A saved MQTT login can't be read on this board\"}", false);
+  }
+
   // On the network, with OTA updates running: keep this firmware (see verifyRollbackLater)
   esp_ota_mark_app_valid_cancel_rollback();
+
+  // Only now that this firmware stays: the firmware before it can't read a sealed login, so after a rollback
+  // the bridge would be off MQTT until the login is entered again. (Settings saved in the portal before this
+  // point, on the setup access point, are sealed at once: there is no other way to write them.)
+  if (settingsHavePlainSecrets())
+  {
+    sendMQTT(root_topicStatus,
+             sealStoredSecrets() ? "{\"status\":\"MQTT login is now kept encrypted\"}"
+                                 : "{\"status\":\"MQTT login couldn't be encrypted, it stays as plain text\"}",
+             false);
+  }
 }
 
 void loop() {

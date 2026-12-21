@@ -1,0 +1,7 @@
+{
+  "name": "MqttCore",
+  "version": "1.0.0",
+  "description": "The logic of the bridge's broker connections: when to try again, messages that arrive twice, where a saved login may be sent, certificate dates, and what to tell the user when a connection fails. No Arduino dependencies, so it also builds on the computer for tests (pio test -e native).",
+  "frameworks": "*",
+  "platforms": "*"
+}
