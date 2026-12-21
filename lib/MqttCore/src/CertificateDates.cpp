@@ -87,4 +87,14 @@ void formatDate(const Moment& moment, char* out, size_t outSize) {
   snprintf(out, outSize, "%04d-%02d-%02d", moment.year, moment.month, moment.day);
 }
 
+void formatTimeLeft(long days, char* out, size_t outSize) {
+  if (days <= 0) {
+    snprintf(out, outSize, "less than a day left");
+  } else if (days == 1) {
+    snprintf(out, outSize, "1 day left");
+  } else {
+    snprintf(out, outSize, "%ld days left", days);
+  }
+}
+
 }  // namespace mqttcore

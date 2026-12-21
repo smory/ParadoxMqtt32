@@ -54,6 +54,10 @@ long daysUntil(const Moment& date, const Moment& now);
 // "2027-03-09". out needs 11 bytes.
 void formatDate(const Moment& moment, char* out, size_t outSize);
 
+// The time left, from daysUntil(): "12 days left", "1 day left", and "less than a day left" for 0 (next to
+// tomorrow's date, "0 days left" would read as if it ended today). out needs 24 bytes.
+void formatTimeLeft(long days, char* out, size_t outSize);
+
 }  // namespace mqttcore
 
 #endif

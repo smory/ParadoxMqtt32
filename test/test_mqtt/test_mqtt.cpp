@@ -339,6 +339,19 @@ static void test_format_date() {
   TEST_ASSERT_EQUAL_STRING("2027-03-09", text);
 }
 
+static void test_format_time_left() {
+  char text[24];
+  mqttcore::formatTimeLeft(30, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("30 days left", text);
+  mqttcore::formatTimeLeft(2, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("2 days left", text);
+  mqttcore::formatTimeLeft(1, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("1 day left", text);
+  // The last 24 hours: daysUntil() rounds down to 0, while the end date shown may be tomorrow's
+  mqttcore::formatTimeLeft(0, text, sizeof(text));
+  TEST_ASSERT_EQUAL_STRING("less than a day left", text);
+}
+
 // ---- MqttProblem
 
 static const char* problem(mqttcore::ConnectStep step, int code, bool ownCertificate = true) {
@@ -409,6 +422,7 @@ int main() {
   RUN_TEST(test_several_certificates_are_valid_while_one_is);
   RUN_TEST(test_days_until);
   RUN_TEST(test_format_date);
+  RUN_TEST(test_format_time_left);
   RUN_TEST(test_problem_sentences);
   RUN_TEST(test_problem_sentences_fit_the_status_page);
   return UNITY_END();

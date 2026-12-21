@@ -588,7 +588,9 @@ MqttBrokerStatus mqttBrokerStatus(size_t index){
       long days = mqttcore::daysUntil(when, now);
       if (days <= MqttCertificateWarnDays)
       {
-        snprintf(link.certificateText, size, "From the settings, valid until %s (%ld days left)", date, days);
+        char left[24];
+        mqttcore::formatTimeLeft(days, left, sizeof(left));
+        snprintf(link.certificateText, size, "From the settings, valid until %s (%s)", date, left);
         status.certificateWarning = true;
       }
       else
