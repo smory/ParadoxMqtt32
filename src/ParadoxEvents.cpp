@@ -416,8 +416,12 @@ String getSubEvent(byte event, byte sub_event)
            return F("Duress alarm");
           break;
 
-          case 6: 
+          case 6:
            return F("Keypad lockout");
+          break;
+
+          case 10:  // after 20 wrong PC passwords in a row (MG5050 4.92); not in PAI's table
+           return F("PC/software access lockout");
           break;
 
            default:
