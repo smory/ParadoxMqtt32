@@ -8,6 +8,7 @@
 #include "Mqtt.h"
 #include "PanelCommands.h"
 #include "PanelLink.h"
+#include "ZoneState.h"
 
 static const char* const kCacheFile = "/zones.json";
 
@@ -17,6 +18,22 @@ static bool readThisBoot = false;
 
 bool zoneDefinitionsKnown(){
   return known;
+}
+
+static bool validZone(int zone){
+  return zone >= 1 && zone <= paradox::kZoneCount;
+}
+
+bool zoneInUse(int zone){
+  return known && validZone(zone) && zoneDefinitions[zone - 1].type != paradox::kZoneDisabled;
+}
+
+int zoneTopicPartition(int zone){
+  if (!known || !validZone(zone) || zoneDefinitions[zone - 1].partition == 0)
+  {
+    return 0;
+  }
+  return zoneDefinitions[zone - 1].partition - 1;
 }
 
 static int enabledZoneCount(){
@@ -126,7 +143,9 @@ void readZoneDefinitionsIfNeeded(bool force){
   if (changed)
   {
     saveZoneDefinitions();
+    // Which zones are announced, and their types in the attributes
     publishDiscovery();
+    publishZoneTopics();
   }
   sendMQTT(root_topicStatus, "{\"status\":\"Zone definitions read\",\"zones\":" + String(enabledZoneCount()) + "}", false);
 }

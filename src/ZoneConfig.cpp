@@ -1,12 +1,9 @@
 #include "ZoneConfig.h"
 
-#include <string.h>
-
 #include <ArduinoJson.h>
 #include <FS.h>
 #include <SPIFFS.h>
 
-#include <ParadoxText.h>   // kLabelUtf8Size
 #include <ParadoxZones.h>  // paradox::zoneDeviceClass
 
 #include "Log.h"
@@ -16,7 +13,6 @@ static const char* const kConfigFile = "/zoneconfig.json";
 
 static bool enabled[paradox::kZoneCount];
 static uint8_t sensorKind[paradox::kZoneCount];  // zonecfg::SensorKind
-static char labels[paradox::kZoneCount][paradox::kLabelUtf8Size];
 static hass::ZoneAttributeSelection attributes = {true, true, true};
 
 static bool validZone(int zone){
@@ -28,13 +24,12 @@ static void setDefaults(){
   {
     enabled[i] = true;
     sensorKind[i] = (uint8_t)zonecfg::SensorKind::Auto;
-    labels[i][0] = 0;
   }
   attributes = {true, true, true};
 }
 
 // Format: {"attr":[label,zone_type,zone_type_friendly], "off":[zone, ...], "kind":[[zone, kind], ...]}. Only the
-// values that differ from the defaults are stored, so the file stays small (labels aren't stored at all).
+// values that differ from the defaults are stored, so the file stays small.
 bool saveZoneConfig(){
   JsonDocument json;
   JsonArray attr = json["attr"].to<JsonArray>();
@@ -118,7 +113,7 @@ void loadZoneConfig(){
 }
 
 bool zoneBroadcastEnabled(int zone){
-  return validZone(zone) && enabled[zone - 1];
+  return !validZone(zone) || enabled[zone - 1];
 }
 
 zonecfg::SensorKind zoneSensorKind(int zone){
@@ -145,18 +140,6 @@ const char* zoneDeviceClass(int zone){
       // The zone type's own class, known only once the zone definitions are read
       return zoneDefinitionsKnown() ? paradox::zoneDeviceClass(zoneDefinitions[zone - 1].type) : NULL;
   }
-}
-
-const char* zoneLabel(int zone){
-  return validZone(zone) ? labels[zone - 1] : "";
-}
-
-void noteZoneLabel(int zone, const char* label){
-  if (!validZone(zone) || label == NULL || label[0] == 0)
-  {
-    return;
-  }
-  strlcpy(labels[zone - 1], label, paradox::kLabelUtf8Size);
 }
 
 void setZoneBroadcastEnabled(int zone, bool value){

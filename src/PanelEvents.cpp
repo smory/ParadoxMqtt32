@@ -2,15 +2,12 @@
 
 #include <ParadoxEvents.h>
 
-#include <HassDiscovery.h>
-
 #include "ArmState.h"
 #include "Log.h"
 #include "Mqtt.h"
 #include "PanelCommands.h"
 #include "PanelLink.h"
-#include "Zones.h"
-#include "ZoneConfig.h"
+#include "ZoneState.h"
 
 static void sendACFail(bool acfailure)
 {
@@ -21,76 +18,6 @@ static void sendACFail(bool acfailure)
   sprintf(topic, "%s/%s", root_topicStatus, "ACFailure");
   serializeJson(json, doc);
   sendCharMQTT(topic, doc, false);
-}
-
-// Hash of the attributes last published per zone (0 = none yet since boot), so they go out once per boot and
-// again only when the label, the zone type or which attributes are published changes.
-static uint32_t publishedAttributesHash[paradox::kZoneCount + 1];
-
-static uint8_t selectionMask(const hass::ZoneAttributeSelection& s){
-  return (s.label ? 1 : 0) | (s.zoneType ? 2 : 0) | (s.zoneTypeFriendly ? 4 : 0);
-}
-
-static uint32_t attributesHash(const String& label, int zoneType, uint8_t selMask){
-  uint32_t hash = 2166136261u;  // FNV-1a over the label, the zone type and the attribute selection
-  for (unsigned int i = 0; i < label.length(); i++)
-  {
-    hash ^= (uint8_t)label[i];
-    hash *= 16777619u;
-  }
-  hash ^= (uint32_t)(zoneType + 1);  // 0 while the type isn't known
-  hash *= 16777619u;
-  hash ^= selMask;
-  hash *= 16777619u;
-  return hash == 0 ? 1 : hash;
-}
-
-// Publish a zone's label, and its type once the zone definitions are known, as its Home Assistant attributes,
-// retained (hass::zoneAttributes()). The label comes only with events, so this is the one place that publishes them.
-static void sendZoneAttributes(byte zone, byte partition, String label){
-  label.trim();
-  if (zone < 1 || zone > paradox::kZoneCount || label.length() == 0)
-  {
-    return;
-  }
-  int zoneType = zoneDefinitionsKnown() ? zoneDefinitions[zone - 1].type : -1;
-  hass::ZoneAttributeSelection select = zoneAttributeSelection();
-  uint32_t hash = attributesHash(label, zoneType, selectionMask(select));
-  if (publishedAttributesHash[zone] == hash)
-  {
-    return;
-  }
-  char output[192];
-  if (hass::zoneAttributes(output, sizeof(output), label.c_str(), zoneType,
-                           zoneType >= 0 ? paradox::zoneTypeName(zoneType) : NULL, select) == 0)
-  {
-    return;
-  }
-  char topic[96];
-  hassZoneTopic(topic, sizeof(topic), partition, zone, "/attributes");
-  sendCharMQTT(topic, output, true);
-  publishedAttributesHash[zone] = hash;
-}
-
-void republishZoneAttributes(){
-  // Clear the per-zone cache first so nothing is held back as unchanged, then send each known zone again.
-  for (int zone = 1; zone <= paradox::kZoneCount; zone++)
-  {
-    publishedAttributesHash[zone] = 0;
-  }
-  for (int zone = 1; zone <= paradox::kZoneCount; zone++)
-  {
-    const char* label = zoneLabel(zone);
-    if (!zoneBroadcastEnabled(zone) || label[0] == 0)
-    {
-      continue;  // off zones are cleared by publishDiscovery(); zones not seen yet wait for their next event
-    }
-    // The attributes topic's partition, as publishDiscovery() builds it (the stored partition is 1-based)
-    int partition = (zoneDefinitionsKnown() && zoneDefinitions[zone - 1].partition > 0)
-                        ? zoneDefinitions[zone - 1].partition - 1
-                        : 0;
-    sendZoneAttributes(zone, partition, String(label));
-  }
 }
 
 // Who armed or disarmed: events 29 and 31-33 carry the user number (sub-event) and the user's label;
@@ -136,7 +63,6 @@ static void sendArmUser(byte event, byte sub_event, byte partition, const String
 }
 
 static void processMessage(byte event, byte sub_event, byte partition, String dummy, char* dtOFEvent){
-  char ZoneTopic[128];
   if ((event == 44 || event == 45) && sub_event == 1)
   {
     bool acfail = event == 44 ? true : false;
@@ -167,35 +93,10 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
     homekitStatus[partition].sent = homekitStatus[partition].intArmStatus;
   }
 
-  // A zone open/close event (sub_event is the zone number). Learn the label even for a zone that isn't
-  // broadcast: the portal shows it, and it is ready should the zone be switched back on.
-  if (event == 1 || event == 0)
+  // A zone closed (0) or opened (1): the sub-event is the zone's number
+  if (event == 0 || event == 1)
   {
-    String zoneLabelText = dummy;
-    zoneLabelText.trim();
-    noteZoneLabel(sub_event, zoneLabelText.c_str());
-  }
-
-  if ((Hassio) && (event == 1 || event == 0) && zoneBroadcastEnabled(sub_event))
-  {
-    hassZoneTopic(ZoneTopic, sizeof(ZoneTopic), partition, sub_event, "");
-    String zonestatus = event == 1 ? "ON" : "OFF";
-    sendMQTT(ZoneTopic, zonestatus, true);
-    sendZoneAttributes(sub_event, partition, dummy);
-  }
-
-  if ((HomeKit) && (event == 1 || event == 0) && zoneBroadcastEnabled(sub_event))
-  {
-    char output[192];
-    JsonDocument homekitmsg;
-    homekitmsg["zone"] = sub_event;
-    dummy.trim();
-    homekitmsg["zoneName"] = String(dummy);
-    homekitmsg["partition"] = partition;
-    homekitmsg["state"] = event == 1 ? true : false;
-    serializeJson(homekitmsg, output);
-    sprintf(ZoneTopic, "%s/zone%d", root_topicArmHomekit, sub_event);
-    sendCharMQTT(ZoneTopic, output, false);
+    handleZoneEvent(sub_event, partition, event == 1, dummy);
   }
 
   if (Hassio)

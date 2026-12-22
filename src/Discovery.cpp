@@ -102,23 +102,22 @@ void publishDiscovery(){
   }
   for (int zone = 1; zone <= paradox::kZoneCount; zone++)
   {
-    const paradox::ZoneDefinition& def = zoneDefinitions[zone - 1];
     char objectId[16];
     snprintf(objectId, sizeof(objectId), "zone%d", zone);
-    // Same topics as the zone events publish to (PanelEvents). With usePartitions they have the event's
-    // partition (0 or 1); the zone definition stores the partition 1-based (1 or 2).
-    int partition = def.partition > 0 ? def.partition - 1 : 0;
-    char attributesTopic[80];
-    hassZoneTopic(attributesTopic, sizeof(attributesTopic), partition, zone, "/attributes");
-    // A zone the panel doesn't use, or one the user switched off in the portal: removed from Home Assistant.
-    if (def.type == paradox::kZoneDisabled || !zoneBroadcastEnabled(zone))
+    // A zone the panel doesn't use, or one that is switched off on the portal's Zones page: an empty config
+    // removes it from Home Assistant. (What the broker retains of the zone itself is removed by
+    // publishZoneTopics().)
+    if (!zoneInUse(zone) || !zoneBroadcastEnabled(zone))
     {
-      // Every time, not only when the definitions change: a clear skipped while MQTT was down would
-      // otherwise never be sent, because the cache already matches the panel.
+      // Every time, not only when something changed: a removal skipped while MQTT was down would otherwise
+      // never be sent, because the cache and the settings already say so.
       publishConfig("binary_sensor", objectId, "");
-      mqttPublish(attributesTopic, "", true);  // drop a retained label too
       continue;
     }
+    // The topics the zone's events are published to (ZoneState)
+    int partition = zoneTopicPartition(zone);
+    char attributesTopic[80];
+    hassZoneTopic(attributesTopic, sizeof(attributesTopic), partition, zone, "/attributes");
     hassZoneTopic(stateTopic, sizeof(stateTopic), partition, zone, "");
     if (hass::zoneConfig(payload, sizeof(payload), b, d, zone, stateTopic, attributesTopic,
                          zoneDeviceClass(zone)) > 0)

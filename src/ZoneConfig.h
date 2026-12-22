@@ -3,9 +3,7 @@
 // code.
 //
 // Per zone: whether it is broadcast at all, and which kind of sensor it is (for the Home Assistant device class).
-// Global: which of a zone's attributes are published. Kept in /zoneconfig.json. Zone labels are not stored: they
-// are learned from the panel's events and kept in RAM only, so a zone shows its label once it has sent an event
-// since the last restart.
+// Global: which of a zone's attributes are published. Kept in /zoneconfig.json.
 #ifndef ZONE_CONFIG_H
 #define ZONE_CONFIG_H
 
@@ -33,7 +31,8 @@ enum class SensorKind : uint8_t {
 // then read /zoneconfig.json where it has values. Call once at boot, after SPIFFS is mounted (loadSettings()).
 void loadZoneConfig();
 
-// True while the zone (1..kZoneCount) is broadcast over MQTT. Out-of-range zones: false.
+// True while the zone is broadcast over MQTT. Also for a zone number the settings don't cover (not
+// 1..kZoneCount): such a zone can't be switched off, so it is published as it always was.
 bool zoneBroadcastEnabled(int zone);
 
 // The zone's sensor kind.
@@ -45,11 +44,6 @@ hass::ZoneAttributeSelection zoneAttributeSelection();
 // The Home Assistant device class for the zone, from its sensor kind, or from the zone type for Auto. NULL for
 // none.
 const char* zoneDeviceClass(int zone);
-
-// The label last seen for the zone in an event; "" when none since boot. Kept in RAM only.
-const char* zoneLabel(int zone);
-// Remember a zone's label from an event (already trimmed UTF-8). Ignored for an out-of-range zone or empty label.
-void noteZoneLabel(int zone, const char* label);
 
 // Change the config in memory (for the portal). Call saveZoneConfig() afterwards to write the file.
 void setZoneBroadcastEnabled(int zone, bool enabled);

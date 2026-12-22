@@ -9,13 +9,13 @@
 #include "BrokerCertificate.h"
 #include "Discovery.h"
 #include "Mqtt.h"
-#include "PanelEvents.h"
 #include "PanelInfo.h"
 #include "Portal.h"
 #include "PortalAuth.h"
 #include "WifiLink.h"
-#include "Zones.h"
 #include "ZoneConfig.h"
+#include "ZoneState.h"
+#include "Zones.h"
 #include "main.h"
 
 static bool onSetupAccessPoint(){
@@ -651,10 +651,11 @@ class ZonesPage : public PortalPage {
     }
 
     bool written = saveZoneConfig();
-    // Applied at once: unlike the broker settings, the zone settings don't need a restart. Re-announce the
-    // entities (add or remove, new device classes) and re-send the attributes with the new selection.
+    // Applied at once: unlike the broker settings, the zone settings don't need a restart. Announce the zones
+    // as they are now (which of them, and their device classes) and bring what the brokers retain of them in
+    // line.
     publishDiscovery();
-    republishZoneAttributes();
+    publishZoneTopics();
     if (!written)
     {
       strlcpy(message, "The zones are applied, but couldn't be saved and will reset at the next restart.",
