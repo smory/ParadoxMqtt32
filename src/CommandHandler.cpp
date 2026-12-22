@@ -476,21 +476,23 @@ static void handleMessage(char* payload, unsigned int length){
   paradox::wipeMemory(&data, sizeof(data));
 }
 
-// The queued messages, in order, and the follow-up, until none are left: also those that arrive while these run.
-// Reports the messages that were dropped.
+// The queued messages, in order, then the follow-up. Reports the messages that were dropped.
+//
+// At most a queue's worth of messages per call, then back to the main loop, which calls again. Answering a
+// message publishes, and publishing lets the next message in: with messages arriving as fast as they are
+// answered, "until the queue is empty" would never come. Messages that are refused don't touch the panel, so
+// nothing would read the panel's bytes meanwhile (its events would be lost once the receive buffer is full),
+// and the portal and OTA updates would stand still too.
 static void runQueued(){
   unsigned int messageLength;
-  do
+  reportDroppedMessages();  // may deliver more messages
+  for (int handled = 0; handled < InQueueLength && takeQueuedMessage(currentMessage, messageLength); handled++)
   {
-    reportDroppedMessages();  // may deliver more messages
-    while (takeQueuedMessage(currentMessage, messageLength))
-    {
-      handleMessage(currentMessage, messageLength);
-      paradox::wipeMemory(currentMessage, sizeof(currentMessage));
-      reportDroppedMessages();
-    }
-    runFollowUp();  // may deliver more messages
-  } while (queueCount > 0 || hasDroppedMessages());
+    handleMessage(currentMessage, messageLength);
+    paradox::wipeMemory(currentMessage, sizeof(currentMessage));
+    reportDroppedMessages();
+  }
+  runFollowUp();  // may deliver more messages
 }
 
 void handleInMessage(byte* payload, unsigned int length) {
