@@ -80,13 +80,14 @@ there isn't used for 180 s, the board restarts and tries the network again.
 ### The portal
 
 From then on the same portal is on your network, at http://paradox32ctl.local or the board's IP address, with the
-pages **Status**, **Wi-Fi**, **MQTT** and **Password**.
+pages **Status**, **Wi-Fi**, **MQTT**, **Zones** and **Password**.
 
 - The portal is locked. The portal password unlocks it for the browser it was entered in. It locks again when it
   isn't used for 5 minutes (and 30 minutes after unlocking at the latest), **when something is saved**, and with
   the **Lock** button.
 - After 5 wrong passwords the next try has to wait: 30 s, then twice as long each time, up to 15 minutes.
-- Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them.
+- Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them. Saving the **Zones** page takes effect
+  at once, without a restart.
 - A saved MQTT password is never shown. Leave its field empty to keep it, or tick *Remove the saved one*.
 - While no broker is connected, the bridge stays on the network, and the Status page says for each connection why.
 - `resetwifi=1` on the in topic makes the bridge forget its Wi-Fi network and open the access point. The portal
@@ -99,6 +100,24 @@ as a reminder.
 
 **A lost portal password** can't be read back or reset. Erase the board (`pio run -t erase`), flash it and set it up
 again.
+
+### The Zones page
+
+The **Zones** page lists every zone the panel uses, as "Zone N" with its label once the zone has sent an event
+since the last restart. For each zone you can:
+
+- **Switch it off.** The bridge stops broadcasting it over MQTT (the `hassio/zoneX` and `HomeKit/zoneX` topics)
+  and removes it from Home Assistant. Switch it back on and it returns with its current state.
+- **Set its sensor kind** (Auto, Motion, Door, Window, Other), which sets the Home Assistant `device_class` so the
+  right icon shows. Auto uses the class the panel's zone type implies, if any. The panel's zone type describes how
+  a zone arms, not what the sensor is, so this can't be read from the panel.
+
+A card at the top chooses which attributes are published for every zone: the **label**, the **zone type number**
+and the **zone type name**. Saving the page takes effect at once, without a restart, and needs no panel code: zone
+management only decides what the bridge broadcasts, from the zone events the panel sends on its own and the cached
+zone definitions. The settings are kept in `/zoneconfig.json`; zone labels are not stored there (they are learned
+from events and kept in memory). The raw event stream on `out` and the `panelstatus` reply on `status/ZoneStatus`
+are not affected.
 
 ### Settings in `src/main.h`
 
@@ -242,14 +261,15 @@ the model shows as "Paradox panel". The device has:
 - **Alarm** (alarm control panel) for partition 0, and partition 1 with `usePartitions`. Home Assistant asks for the
   code on every arm and disarm and sends it as a normal command to the in topic; the panel checks it. Night arm
   uses the panel's sleep mode and shows as armed night. The exit delay shows as arming.
-- **Zone N** (binary sensor) for each zone the panel uses. Names are generic: rename them in Home Assistant and set
-  "Show as" (door, motion ...). Fire, gas, heat, water, freeze, panic and hold-up zones get a matching class.
-  Once the zone has sent an event, its label from the panel shows as the attribute `label`, and its type as
-  `zone_type` (the panel's number) and `zone_type_friendly` (Paradox's name for it). The name says in which arm
-  modes the zone is armed: "Instant (Sleep/Full Arm)" is armed in sleep and full arm and not in stay; without a mode,
-  as in "Instant" or "Entry Delay 1", it is armed in all of them. Note that the labels (usually room names) and
-  types (which zones an arm mode leaves unarmed) are then stored on the broker (retained) and in Home Assistant's
-  database and backups.
+- **Zone N** (binary sensor) for each zone the panel uses, unless it is switched off on the **Zones** page (see
+  below). Its Home Assistant icon follows the sensor kind set on that page, or the panel's zone type when that is
+  left on Auto (fire, gas, heat, water, freeze, panic and hold-up zones get a matching class). Once the zone has
+  sent an event, its label from the panel shows as the attribute `label`, and its type as `zone_type` (the panel's
+  number) and `zone_type_friendly` (Paradox's name for it) — each of these three can be switched off for all zones
+  on the Zones page. The type name says in which arm modes the zone is armed: "Instant (Sleep/Full Arm)" is armed
+  in sleep and full arm and not in stay; without a mode, as in "Instant" or "Entry Delay 1", it is armed in all of
+  them. Note that the labels (usually room names) and types (which zones an arm mode leaves unarmed) are then
+  stored on the broker (retained) and in Home Assistant's database and backups.
 - **Last arm/disarm** (sensor) from `hassio/ArmUser`, with the user, action and time as attributes. It isn't
   retained, so it is empty after a Home Assistant restart until the next arm or disarm. Arming and disarming
   from Home Assistant show as done through software; Home Assistant's logbook shows which of its users did it.
