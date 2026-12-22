@@ -1,0 +1,7 @@
+{
+  "name": "ZoneCore",
+  "version": "1.0.0",
+  "description": "What the user chose for the zones (which are broadcast, their sensor kinds, which attributes) and the zone labels the bridge has learned, with their file formats. No Arduino dependencies apart from ArduinoJson, so it also builds on the computer for tests (pio test -e native).",
+  "frameworks": "*",
+  "platforms": "*"
+}
