@@ -325,8 +325,9 @@ void writeFactsEnd(HtmlWriter& page) {
 void writeLogin(HtmlWriter& page, const LoginView& view) {
   if (!view.cryptoWorks) {
     writeNote(page, NoteKind::Error,
-              "The board's crypto self-test failed, so no password can be checked and the portal stays locked. "
-              "Flash the firmware again.");
+              "The board's crypto isn't available (its self-test failed, or the board's secret couldn't be "
+              "read), so no password can be checked and the portal stays locked. Restart the bridge. If it stays "
+              "like this, flash the firmware again.");
     return;
   }
   if (view.password == PasswordState::Unreadable) {

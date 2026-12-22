@@ -98,6 +98,9 @@ Check changes by running the tests, building both envs and testing on the device
   styles or scripts. Logic that needs no board goes into `lib/PortalCore`, with tests.
 - Secrets kept on the flash are sealed with `deviceCrypto()` (`DeviceCrypto.h`), each kind under its own purpose name.
   Never rename the NVS secret or a purpose: sealed data on the boards depends on them. A page never carries a saved secret.
+  A new board secret is made only when NVS says that there is none (`loadBoardSecret()`), never because a read
+  failed: a new one replaces the old one for good, with everything it sealed. The core's `Preferences` can't tell
+  the two apart (`isKey()` and `getBytesLength()` say "nothing there" for every error), so NVS is asked directly.
   A setting that is a login is marked as sealed in the table, never written to `/config.json` as plain text.
 - `saveSettings()` changes only the file. The settings in use stay as they were at the start until the bridge
   restarts, so a module never works with half old, half new settings: after a save, restart (`SavedRestart`).

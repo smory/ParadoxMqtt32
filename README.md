@@ -399,6 +399,8 @@ Plain text messages on the in topic:
   chip's factory MAC address. A firmware update over USB or OTA keeps the secret; erasing the flash removes it
   together with the settings. So the stored password is useless on another board, and so is a copy of the
   settings files without the board. (The MAC address alone would be a poor key: every Wi-Fi frame carries it.)
+  The board makes a new secret only when it has none. If the secret can't be read at a start, it is left alone:
+  the portal stays locked and says so, and the next restart reads it again.
 - The portal only answers requests addressed to the bridge, takes forms only from its own pages, and loads nothing
   from other sites.
 - What the portal password doesn't protect against:

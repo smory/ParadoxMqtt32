@@ -23,7 +23,8 @@
 
 // Load the board's secret (making it at the first start) and test the crypto with known answers. Call once at
 // start, after Wi-Fi is switched on: the random number generator needs the radio. False when something failed;
-// then nothing can be sealed, unsealed or hashed.
+// then nothing can be sealed, unsealed or hashed. A secret that is there but couldn't be read is such a failure
+// and is left as it is, for the next start: a new one in its place would lose everything the old one sealed.
 bool deviceCryptoBegin();
 bool deviceCryptoWorks();
 

@@ -1,8 +1,8 @@
 #include "DeviceCrypto.h"
 
-#include <Preferences.h>
 #include <esp_mac.h>
 #include <esp_random.h>
+#include <nvs.h>
 #include <psa/crypto.h>
 
 #include <PortalText.h>
@@ -30,21 +30,39 @@ static uint8_t boardSecret[kKeySize];
 static bool works = false;
 static uint32_t hashRounds = 0;
 
+// Read the board's secret, or make it when there is none yet.
+//
+// A new one is made only when NVS says that there is none (first start, or the NVS partition was erased), never
+// because the one that is there couldn't be read: a new secret replaces the old one for good, and with it
+// everything it sealed is lost (the portal password, so the portal stays locked until the flash is erased, and
+// the MQTT logins). A read that fails leaves it alone, and the next start tries again. So NVS is asked
+// directly: the core's Preferences answers "nothing there" for every error.
 static bool loadBoardSecret(){
-  Preferences store;
-  if (!store.begin(kSecretNamespace, false))
+  nvs_handle_t store;
+  if (nvs_open(kSecretNamespace, NVS_READWRITE, &store) != ESP_OK)
   {
     return false;
   }
-  bool loaded = store.getBytesLength(kSecretKey) == sizeof(boardSecret) &&
-                store.getBytes(kSecretKey, boardSecret, sizeof(boardSecret)) == sizeof(boardSecret);
+  size_t length = sizeof(boardSecret);
+  esp_err_t read = nvs_get_blob(store, kSecretKey, boardSecret, &length);
+  bool loaded = read == ESP_OK && length == sizeof(boardSecret);
+  if (read == ESP_ERR_NVS_NOT_FOUND)
+  {
+    esp_fill_random(boardSecret, sizeof(boardSecret));
+    loaded = nvs_set_blob(store, kSecretKey, boardSecret, sizeof(boardSecret)) == ESP_OK &&
+             nvs_commit(store) == ESP_OK;
+  }
+  else if (!loaded)
+  {
+    // An error of the read, or a value of another length than this firmware writes
+    trc("The board's secret is there but can't be used (NVS result " + String((int)read) + ", " +
+        String((unsigned)length) + " bytes)");
+  }
+  nvs_close(store);
   if (!loaded)
   {
-    // First start (or the NVS partition was erased): make the secret. What an earlier secret sealed is lost.
-    esp_fill_random(boardSecret, sizeof(boardSecret));
-    loaded = store.putBytes(kSecretKey, boardSecret, sizeof(boardSecret)) == sizeof(boardSecret);
+    portal::wipe(boardSecret, sizeof(boardSecret));
   }
-  store.end();
   return loaded;
 }
 
