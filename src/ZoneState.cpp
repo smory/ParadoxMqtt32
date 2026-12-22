@@ -1,12 +1,18 @@
 #include "ZoneState.h"
 
+#include <FS.h>
+#include <SPIFFS.h>
+
 #include <HassDiscovery.h>
 #include <ParadoxZones.h>
 #include <ZoneLabels.h>
 
+#include "Log.h"
 #include "Mqtt.h"
 #include "ZoneConfig.h"
 #include "Zones.h"
+
+static const char* const kLabelsFile = "/zonelabels.json";
 
 // What the zone's last event since the start said. The panel tells only when a zone opens or closes, so a zone
 // that hasn't moved since the start isn't known.
@@ -14,6 +20,7 @@ enum class Seen : uint8_t { NotYet, Closed, Open };
 static Seen lastSeen[paradox::kZoneCount];
 
 static zonecore::Labels labels;
+static bool labelsToSave = false;
 
 // Hash of the attributes last published per zone (0 = none since the start), so that an event publishes them
 // only when they changed
@@ -21,6 +28,46 @@ static uint32_t publishedAttributes[paradox::kZoneCount];
 
 static bool validZone(int zone){
   return zone >= 1 && zone <= paradox::kZoneCount;
+}
+
+void loadZoneLabels(){
+  zonecore::clearLabels(labels);
+  if (!SPIFFS.exists(kLabelsFile))
+  {
+    return;
+  }
+  File file = SPIFFS.open(kLabelsFile, "r");
+  if (!file)
+  {
+    return;
+  }
+  JsonDocument json;
+  DeserializationError error = deserializeJson(json, file);
+  file.close();
+  if (error)
+  {
+    trc(F("Saved zone labels can't be read"));
+    return;
+  }
+  zonecore::labelsFromJson(json, labels);
+}
+
+void saveNewZoneLabels(){
+  if (!labelsToSave)
+  {
+    return;
+  }
+  labelsToSave = false;
+  JsonDocument json;
+  zonecore::labelsToJson(labels, json);
+  File file = SPIFFS.open(kLabelsFile, "w");
+  if (!file)
+  {
+    trc(F("Can't write the zone labels"));
+    return;
+  }
+  serializeJson(json, file);
+  file.close();
 }
 
 const char* zoneLabel(int zone){
@@ -80,7 +127,10 @@ void handleZoneEvent(int zone, int partition, bool open, const String& eventLabe
   if (validZone(zone))
   {
     lastSeen[zone - 1] = open ? Seen::Open : Seen::Closed;
-    zonecore::learnLabel(labels, zone, label.c_str());
+    if (zonecore::learnLabel(labels, zone, label.c_str()))
+    {
+      labelsToSave = true;  // written by saveNewZoneLabels(), not here
+    }
   }
   if (!zoneBroadcastEnabled(zone))
   {

@@ -105,6 +105,7 @@ void setup() {
   loadSettings();
   loadZoneDefinitions();
   loadZoneConfig();
+  loadZoneLabels();
   loadPanelInfo();
 
   mqttBegin(onMqttMessage);
@@ -172,6 +173,7 @@ void loop() {
   portalLoop();
   handleMqttKeepAlive();
   runPendingCommands();
+  saveNewZoneLabels();
   if (ArmStateRefresh > 0)
     timer.run();
 }
