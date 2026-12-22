@@ -66,6 +66,11 @@
 #define UserOtpAttemptWindowSeconds 3600
 #define UserLockSeconds 10800          // 3 hours; counted in the bridge's running time, not by the clock
 
+// Updates over Wi-Fi (OTA) take the password set on the portal's Updates page. This is its shortest length.
+// Nothing slows down guessing it over the network, and whoever listens to an update can try passwords against
+// what they heard, so a long random one is the right kind.
+#define OtaPasswordMinLength 8
+
 // MQTT connection tries while a broker can't be reached. A try blocks the bridge for seconds (the panel's bytes
 // wait in the receive buffer meanwhile), so a connection that keeps failing is tried less often. The times count
 // from the end of a try.

@@ -151,6 +151,16 @@ void setup() {
     sendMQTT(root_topicStatus, "{\"status\":\"A saved MQTT login can't be read on this board\"}", false);
   }
 
+  if (updatePasswordUnreadable())
+  {
+    sendMQTT(root_topicStatus, "{\"status\":\"The saved update password can't be read: OTA updates are off\"}", false);
+  }
+  else if (otaPassword[0] == 0)
+  {
+    // Until one is set, anyone on the network can flash the board
+    sendMQTT(root_topicStatus, "{\"status\":\"OTA updates have no password\"}", false);
+  }
+
   if (usersFileUnreadable())
   {
     // Neither the users nor whether commands with a panel code were switched off are known

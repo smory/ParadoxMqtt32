@@ -88,8 +88,13 @@ bool settingsHavePlainSecrets();
 // Rewrite such a file with the logins sealed. False when that didn't work; the file is then as it was.
 bool sealStoredSecrets();
 
-// True when /config.json holds a sealed setting that this board can't open (the file comes from another board,
-// or the board's key was erased). That setting is empty until it is entered again.
+// True when /config.json holds a sealed MQTT login that this board can't open (the file comes from another
+// board, or the board's key was erased). That setting is empty until it is entered again.
 bool settingsHaveUnreadableSecrets();
+
+// The same for the update password (see NetworkSetup.h). It is told apart because of what follows from it:
+// an MQTT login that can't be read means no connection, an update password that can't be read must not mean
+// updates without one.
+bool updatePasswordUnreadable();
 
 #endif
