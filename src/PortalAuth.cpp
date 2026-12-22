@@ -152,8 +152,11 @@ bool setPortalPassword(const char* password){
   }
   size_t written = serializeJson(json, file);
   file.close();
-  if (written == 0)
+  // Also a file that is cut short (the flash is full, a write failed): renamed, it would replace the password
+  // that works by one that can't be read, and lock the portal for good
+  if (written == 0 || written != measureJson(json))
   {
+    trc(F("Can't write the portal password file"));
     SPIFFS.remove(kTempFile);
     return false;
   }
