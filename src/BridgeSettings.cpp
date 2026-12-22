@@ -7,6 +7,7 @@
 #include <SealedText.h>
 
 #include "DeviceCrypto.h"
+#include "FlashFiles.h"
 #include "Log.h"
 #include "Mqtt.h"
 
@@ -325,26 +326,10 @@ bool saveSettings(const NewSettings& next){
     json[String(key)] = String(stored);
   }
 
-  File file = SPIFFS.open(kTempFile, "w");
-  if (!file)
-  {
-    trc(F("failed to open config file for writing"));
-    return false;
-  }
-  size_t written = serializeJson(json, file);
-  file.close();
-  if (written == 0 || written != measureJson(json))
+  if (!saveJsonFile(kConfigFile, kTempFile, json))
   {
     trc(F("failed to write the config file"));
-    SPIFFS.remove(kTempFile);
     return false;
-  }
-  // From here on the new settings are the saved ones: should the rename fail, the next start picks up the
-  // temporary file.
-  SPIFFS.remove(kConfigFile);
-  if (!SPIFFS.rename(kTempFile, kConfigFile))
-  {
-    trc(F("Can't rename the config file"));
   }
   plainSecretsInFile = false;
   unreadableSecrets = false;

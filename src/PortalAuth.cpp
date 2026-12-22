@@ -7,6 +7,7 @@
 #include <PortalText.h>
 
 #include "DeviceCrypto.h"
+#include "FlashFiles.h"
 #include "Log.h"
 #include "main.h"
 
@@ -144,28 +145,13 @@ bool setPortalPassword(const char* password){
 
   JsonDocument json;
   json["password"] = (const char*)stored;
-  File file = SPIFFS.open(kTempFile, "w");
-  if (!file)
+  // Only a file that is whole on the flash takes the old one's place (the flash is full, a write failed): a
+  // file cut short would replace the password that works by one that can't be read, and lock the portal for
+  // good
+  if (!saveJsonFile(kFile, kTempFile, json))
   {
     trc(F("Can't write the portal password file"));
     return false;
-  }
-  size_t written = serializeJson(json, file);
-  file.close();
-  // Also a file that is cut short (the flash is full, a write failed): renamed, it would replace the password
-  // that works by one that can't be read, and lock the portal for good
-  if (written == 0 || written != measureJson(json))
-  {
-    trc(F("Can't write the portal password file"));
-    SPIFFS.remove(kTempFile);
-    return false;
-  }
-  // From here on the new password is the saved one: should the rename fail, the next start picks up the
-  // temporary file.
-  SPIFFS.remove(kFile);
-  if (!SPIFFS.rename(kTempFile, kFile))
-  {
-    trc(F("Can't rename the portal password file"));
   }
   strlcpy(storedPassword, stored, sizeof(storedPassword));
   state = portal::PasswordState::Set;

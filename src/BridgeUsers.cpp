@@ -9,12 +9,13 @@
 #include <UserTotp.h>
 
 #include "DeviceCrypto.h"
+#include "FlashFiles.h"
 #include "Log.h"
 #include "main.h"
 
 static const char* const kFile = "/users.json";
-// A save writes this file first and renames it, so a power cut during a save leaves the old users or the new
-// ones, never half a file
+// A save writes this file first and renames it once it is whole (saveJsonFile()), so a power cut or a full
+// flash during a save leaves the old users or the new ones, never half a file
 static const char* const kTempFile = "/users.tmp";
 
 // Where the newest used time step is kept (NVS). Its own namespace: the board's secret is in another one.
@@ -134,26 +135,10 @@ bool saveUsers(const usercore::Users& next){
   JsonDocument json;
   next.toJson(json);
 
-  File file = SPIFFS.open(kTempFile, "w");
-  if (!file)
+  if (!saveJsonFile(kFile, kTempFile, json))
   {
     trc(F("Can't write the users"));
     return false;
-  }
-  size_t written = serializeJson(json, file);
-  file.close();
-  if (written == 0 || written != measureJson(json))
-  {
-    trc(F("Can't write the users"));
-    SPIFFS.remove(kTempFile);
-    return false;
-  }
-  // From here on the new users are the saved ones: should the rename fail, the next start picks up the
-  // temporary file.
-  SPIFFS.remove(kFile);
-  if (!SPIFFS.rename(kTempFile, kFile))
-  {
-    trc(F("Can't rename the users file"));
   }
   users = next;
   fileUnreadable = false;
