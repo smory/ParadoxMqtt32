@@ -12,10 +12,12 @@
 #include "PanelLink.h"
 #include "Zones.h"
 
-static bool RunningCommand = false;
-
-// In-topic messages that arrived while a command ran: events published meanwhile let the MQTT clients handle
-// their traffic, which delivers them. They carry the user code, so a slot is wiped once its message is taken.
+// In-topic messages wait here until the main loop runs them (runPendingCommands()). They arrive inside the MQTT
+// client's callback, and that can be in the middle of anything that publishes, because publishing lets the
+// clients handle their traffic first: an event of the panel being handled, or a command that is running. A
+// command run right there would talk to the panel and handle newer events before the interrupted event is
+// published, which would then leave its older state on the broker. The messages carry the user code, so a slot
+// is wiped once its message is taken.
 struct QueuedMessage {
   char payload[InMessageMaxLength + 1];
   unsigned int length;
@@ -24,13 +26,13 @@ static QueuedMessage queuedMessages[InQueueLength];
 static int queueHead = 0;
 static int queueCount = 0;
 
-// Messages dropped while a command ran, reported once it has run. Not when they arrive: publishing lets the MQTT
-// client deliver the next message, which would be dropped and published in turn, a stack level deeper each time.
+// Messages that were dropped, reported by the main loop. Not when they arrive: publishing lets the MQTT client
+// deliver the next message, which would be dropped and published in turn, a stack level deeper each time.
 static unsigned int droppedTooLong = 0;
 static unsigned int droppedQueueFull = 0;
 
-// The message being handled, copied out of the MQTT client's buffer (a message that fills that buffer leaves no
-// room for the terminating zero). Only one is handled at a time: RunningCommand queues the others.
+// The message being handled, taken out of the queue (it needs room for the terminating zero). Only one is
+// handled at a time: the others wait in the queue.
 static char currentMessage[InMessageMaxLength + 1];
 
 // Zone definitions and discovery, after a command that ran in a session opened with its code
@@ -49,13 +51,13 @@ static uint32_t setDateDelay = 0;
 static void queueMessage(const byte* payload, unsigned int length){
   if (length > InMessageMaxLength)
   {
-    trc(F("Command arrived while busy and is too long: dropped"));
+    trc(F("Command too long: dropped"));
     droppedTooLong++;
     return;
   }
   if (queueCount == InQueueLength)
   {
-    trc(F("Command arrived while busy and the queue is full: dropped"));
+    trc(F("Command arrived while the queue is full: dropped"));
     droppedQueueFull++;
     return;
   }
@@ -63,7 +65,7 @@ static void queueMessage(const byte* payload, unsigned int length){
   memcpy(slot.payload, payload, length);
   slot.length = length;
   queueCount++;
-  trc(F("Command arrived while busy: queued"));
+  trc(F("Command queued"));
 }
 
 // Moves the oldest queued message to out (at least InMessageMaxLength + 1 bytes). False when none is queued.
@@ -339,8 +341,8 @@ static void handleMessage(char* payload, unsigned int length){
   paradox::wipeMemory(&data, sizeof(data));
 }
 
-// The messages queued while a command ran, and the follow-up, until none are left. Reports the messages
-// dropped meanwhile. RunningCommand is set.
+// The queued messages, in order, and the follow-up, until none are left: also those that arrive while these run.
+// Reports the messages that were dropped.
 static void runQueued(){
   unsigned int messageLength;
   do
@@ -357,43 +359,25 @@ static void runQueued(){
 }
 
 void handleInMessage(byte* payload, unsigned int length) {
-  if (RunningCommand)
-  {
-    queueMessage(payload, length);
-    // The client keeps its buffer: the code would stay in it until a later message overwrites it
-    paradox::wipeMemory(payload, length);
-    return;
-  }
-  trc(F("Hey I got a callback "));
-  RunningCommand = true;
-  if (length > InMessageMaxLength)
-  {
-    trc(F("Command too long: dropped"));
-    droppedTooLong++;  // reported by runQueued()
-    paradox::wipeMemory(payload, length);
-  }
-  else
-  {
-    memcpy(currentMessage, payload, length);
-    paradox::wipeMemory(payload, length);
-    handleMessage(currentMessage, length);
-    paradox::wipeMemory(currentMessage, sizeof(currentMessage));
-  }
-  runQueued();
-  RunningCommand = false;
+  // Never run here: see queuedMessages
+  queueMessage(payload, length);
+  // The client keeps its buffer: the code would stay in it until a later message overwrites it
+  paradox::wipeMemory(payload, length);
 }
 
 void runPendingCommands(){
-  if (!setDatePending || RunningCommand || millis() - setDateQueuedAt < setDateDelay)
+  bool setDateDue = setDatePending && millis() - setDateQueuedAt >= setDateDelay;
+  if (!setDateDue && queueCount == 0 && !hasDroppedMessages())
   {
     return;
   }
-  RunningCommand = true;
-  paradox::Command command = pendingSetDate;
-  paradox::wipeMemory(&pendingSetDate, sizeof(pendingSetDate));
-  setDatePending = false;
-  runPanelCommand(command);
-  paradox::wipeMemory(&command, sizeof(command));
+  if (setDateDue)
+  {
+    paradox::Command command = pendingSetDate;
+    paradox::wipeMemory(&pendingSetDate, sizeof(pendingSetDate));
+    setDatePending = false;
+    runPanelCommand(command);
+    paradox::wipeMemory(&command, sizeof(command));
+  }
   runQueued();
-  RunningCommand = false;
 }

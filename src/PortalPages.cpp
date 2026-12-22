@@ -7,11 +7,15 @@
 
 #include "BridgeSettings.h"
 #include "BrokerCertificate.h"
+#include "Discovery.h"
 #include "Mqtt.h"
 #include "PanelInfo.h"
 #include "Portal.h"
 #include "PortalAuth.h"
 #include "WifiLink.h"
+#include "ZoneConfig.h"
+#include "ZoneState.h"
+#include "Zones.h"
 #include "main.h"
 
 static bool onSetupAccessPoint(){
@@ -560,6 +564,146 @@ NewPasswordPart passwordPart(false);
 FormPart* const passwordParts[] = {&passwordPart};
 FormPage passwordPage("/password", "Password", "The portal password is set.", passwordParts, 1);
 
+// ---- Zones (ZoneConfig)
+
+const char kFieldAttributeLabel[] = "attr_label";
+const char kFieldAttributeType[] = "attr_type";
+const char kFieldAttributeTypeName[] = "attr_typename";
+
+// The zones the panel uses, each with a box to broadcast it and its sensor kind, and which attributes go out
+// with every zone. Saved to /zoneconfig.json and used at once, without a restart.
+class ZonesPart : public FormPart {
+ public:
+  void write(portal::HtmlWriter& page, const PortalRequest& request, bool showPosted) override {
+    const zonecore::Settings& saved = zoneConfig();
+
+    portal::writeCardBegin(page, "Zones",
+                           "A ticked zone is broadcast over MQTT and shown in Home Assistant. Untick it to stop "
+                           "both. The list next to it says what kind of sensor the zone is, which sets its icon "
+                           "in Home Assistant. The panel doesn't know that, so it is not specified until you "
+                           "choose it.");
+    if (!zoneDefinitionsKnown())
+    {
+      portal::writeNote(page, portal::NoteKind::Info,
+                        "The zones are listed here once the bridge has read them from the panel: after the first "
+                        "command with a valid code, panelstatus for example.");
+    }
+    const char* kinds[kKindCount];
+    for (size_t i = 0; i < kKindCount; i++)
+    {
+      kinds[i] = zonecore::sensorKindName((zonecore::SensorKind)i);
+    }
+    int listed = 0;
+    for (int zone = 1; zone <= paradox::kZoneCount; zone++)
+    {
+      if (!zoneInUse(zone))
+      {
+        continue;
+      }
+      char name[16];
+      portal::zoneFieldName(name, sizeof(name), portal::kFieldZonePrefix, zone);
+      bool broadcast = showPosted ? request.has(name) : saved.broadcast[zone - 1];
+      zonecore::SensorKind kind = saved.kind[zone - 1];
+      if (showPosted)
+      {
+        portal::zoneFieldName(name, sizeof(name), portal::kFieldZoneKindPrefix, zone);
+        zonecore::parseSensorKind(request.value(name).c_str(), &kind);  // not a kind: the saved one stays
+      }
+      portal::ZoneRow row = {zone, zoneLabel(zone), broadcast, kinds, kKindCount, (size_t)kind};
+      portal::writeZoneRow(page, row);
+      listed++;
+    }
+    if (zoneDefinitionsKnown() && listed == 0)
+    {
+      portal::writeNote(page, portal::NoteKind::Info, "The panel uses no zones.");
+    }
+    portal::writeCardEnd(page);
+
+    portal::writeCardBegin(page, "Zone attributes",
+                           "What Home Assistant gets of every zone as its attributes, besides open and closed. "
+                           "What is ticked is kept on the MQTT broker and in Home Assistant's history.");
+    writeAttribute(page, kFieldAttributeLabel, "Label",
+                   "The zone's name on the panel, usually a room. Unticked, the label is published nowhere: the "
+                   "panel's events on the out topic and the HomeKit zone topic leave it out too.",
+                   showPosted ? request.has(kFieldAttributeLabel) : saved.attributes.label);
+    writeAttribute(page, kFieldAttributeType, "Zone type", "The panel's number for how the zone arms.",
+                   showPosted ? request.has(kFieldAttributeType) : saved.attributes.zoneType);
+    writeAttribute(page, kFieldAttributeTypeName, "Zone type name",
+                   "The same in words, such as \"Instant (Sleep/Full Arm)\": in which arm modes the zone is armed.",
+                   showPosted ? request.has(kFieldAttributeTypeName) : saved.attributes.zoneTypeFriendly);
+    portal::writeCardEnd(page);
+  }
+
+  bool check(const PortalRequest& request, char* message, size_t messageSize) override {
+    for (int zone = 1; zone <= paradox::kZoneCount; zone++)
+    {
+      zonecore::SensorKind kind;
+      if (posted(request, zone) && !postedKind(request, zone, &kind))
+      {
+        snprintf(message, messageSize, "Zone %d: choose its sensor kind from the list.", zone);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  SaveResult apply(const PortalRequest& request, char* message, size_t messageSize) override {
+    zonecore::Settings next = zoneConfig();
+    next.attributes = {request.has(kFieldAttributeLabel), request.has(kFieldAttributeType),
+                       request.has(kFieldAttributeTypeName)};
+    for (int zone = 1; zone <= paradox::kZoneCount; zone++)
+    {
+      // Only the zones the form listed. The others stay as they are: a zone the panel got since the page was
+      // shown isn't switched off because its box is missing.
+      if (!posted(request, zone))
+      {
+        continue;
+      }
+      char name[16];
+      portal::zoneFieldName(name, sizeof(name), portal::kFieldZonePrefix, zone);
+      next.broadcast[zone - 1] = request.has(name);  // a box that isn't ticked posts nothing
+      postedKind(request, zone, &next.kind[zone - 1]);
+    }
+    if (!saveZoneConfig(next))
+    {
+      strlcpy(message, "The zone settings couldn't be saved.", messageSize);
+      return SaveResult::Rejected;
+    }
+    // Used from now on, without a restart: announce the zones as they are now (which of them, and their device
+    // classes) and bring what the brokers retain of them in line. Without a broker right now, both happen when
+    // one connects.
+    publishDiscovery();
+    publishZoneTopics();
+    return SaveResult::Saved;
+  }
+
+ private:
+  static const size_t kKindCount = (size_t)zonecore::SensorKind::Count;
+
+  // True when the form listed the zone: its list of kinds is always posted then.
+  static bool posted(const PortalRequest& request, int zone){
+    char name[16];
+    portal::zoneFieldName(name, sizeof(name), portal::kFieldZoneKindPrefix, zone);
+    return request.has(name);
+  }
+
+  static bool postedKind(const PortalRequest& request, int zone, zonecore::SensorKind* kind){
+    char name[16];
+    portal::zoneFieldName(name, sizeof(name), portal::kFieldZoneKindPrefix, zone);
+    return zonecore::parseSensorKind(request.value(name).c_str(), kind);
+  }
+
+  static void writeAttribute(portal::HtmlWriter& page, const char* name, const char* label, const char* help,
+                             bool on){
+    portal::Field field = {name, label, help, portal::FieldType::Checkbox, false, 1, 0, 0};
+    portal::writeField(page, field, on ? portal::kCheckboxOn : portal::kCheckboxOff, false);
+  }
+};
+
+ZonesPart zonesPart;
+FormPart* const zonesParts[] = {&zonesPart};
+FormPage zonesPage("/zones", "Zones", "The zone settings are saved and in use.", zonesParts, 1, onNetwork);
+
 }  // namespace
 
 void startPortal(WebServer& server){
@@ -573,5 +717,6 @@ void startPortal(WebServer& server){
   {
     addPortalPage(&(new SettingsPage(settingPageAt(i)))->page);
   }
+  addPortalPage(&zonesPage);
   addPortalPage(&passwordPage);
 }

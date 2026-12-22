@@ -5,6 +5,8 @@
 //   PanelEvents    events from the panel, published on MQTT
 //   ArmState       arm state for Home Assistant and HomeKit
 //   Zones          which zones the panel uses (zone definitions, cached in /zones.json)
+//   ZoneConfig     the zone settings of the portal's Zones page (/zoneconfig.json): which zones are broadcast
+//   ZoneState      each zone's state and label from the events, and the zone topics published from them
 //   PanelInfo      panel model and firmware (from the login handshake, cached in /panel.json)
 //   CommandHandler messages on the in topic
 //   Discovery      Home Assistant MQTT discovery
@@ -18,6 +20,7 @@
 //   lib/ParadoxProtocol  frame layouts and parsing (unit tested: pio test -e native)
 //   lib/PortalCore       the portal's logic and HTML, without Arduino (unit tested too)
 //   lib/MqttCore         the logic of the broker connections, without Arduino (unit tested too)
+//   lib/ZoneCore         the zone settings and learned labels with their file formats (unit tested too)
 #include <ArduinoOTA.h>
 #include <SimpleTimer.h>
 #include <WiFi.h>
@@ -37,6 +40,8 @@
 #include "PanelLink.h"
 #include "Portal.h"
 #include "PortalAuth.h"
+#include "ZoneConfig.h"
+#include "ZoneState.h"
 #include "Zones.h"
 
 bool TRACE = 0;
@@ -51,6 +56,17 @@ static SimpleTimer timer;
 // starting, or can't get onto the network, doesn't lock the board out of the next OTA update.
 extern "C" bool verifyRollbackLater() {
   return true;
+}
+
+// A broker is connected. What this publishes reaches only that broker (see onMqttConnected).
+static void onBrokerConnected(){
+  startDiscovery();
+  // After the discovery messages: Home Assistant has then dropped the zones that are switched off before their
+  // topics are emptied
+  publishZoneTopics();
+  // The arm state may have changed while the broker was away: what it retains would stay wrong until the next
+  // change
+  sendArmStatus();
 }
 
 static void onMqttMessage(char* topic, byte* payload, unsigned int length){
@@ -91,10 +107,12 @@ void setup() {
   trc(F("Loading settings"));
   loadSettings();
   loadZoneDefinitions();
+  loadZoneConfig();
+  loadZoneLabels();
   loadPanelInfo();
 
   mqttBegin(onMqttMessage);
-  onMqttConnected = startDiscovery;
+  onMqttConnected = onBrokerConnected;
   setup_wifi();
   startHttpAndMdns();
 
@@ -158,6 +176,7 @@ void loop() {
   portalLoop();
   handleMqttKeepAlive();
   runPendingCommands();
+  saveNewZoneLabels();
   if (ArmStateRefresh > 0)
     timer.run();
 }

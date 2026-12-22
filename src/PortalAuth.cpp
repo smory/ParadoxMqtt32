@@ -13,7 +13,8 @@
 // {"password":"<sealed hash as hex>"}
 static const char* const kFile = "/portal.json";
 // A save writes this file first and renames it, so a power cut during a save leaves the old password or the new
-// one, never a damaged file (which would lock the portal for good).
+// one, never a damaged file (which would lock the portal for good). For that, the temporary file takes the
+// place of the password file only when it is whole: see readPasswordFile().
 static const char* const kTempFile = "/portal.tmp";
 
 static const portal::SessionLimits kLimits = {
@@ -28,10 +29,44 @@ static portal::Session session(kLimits);
 static char storedPassword[portal::kStoredPasswordLength + 1] = "";
 static portal::PasswordState state = portal::PasswordState::NotSet;
 
+// Read the stored password out of a password file into stored (as large as storedPassword). False when the file
+// isn't whole: it can't be opened or parsed, or doesn't hold a stored password of the right length. stored is
+// then as it was.
+static bool readPasswordFile(const char* path, char* stored, size_t storedSize){
+  File file = SPIFFS.open(path, "r");
+  if (!file)
+  {
+    return false;
+  }
+  JsonDocument json;
+  DeserializationError error = deserializeJson(json, file);
+  file.close();
+  const char* value = json["password"];
+  if (error || value == NULL || strlen(value) != portal::kStoredPasswordLength)
+  {
+    return false;
+  }
+  strlcpy(stored, value, storedSize);
+  return true;
+}
+
 void portalAuthBegin(){
   if (!SPIFFS.exists(kFile) && SPIFFS.exists(kTempFile))
   {
-    SPIFFS.rename(kTempFile, kFile);  // a save was interrupted after the old file was removed
+    // A save was interrupted. After the old file was removed, the temporary file is whole and holds the new
+    // password. But while the very first password was being saved there was no old file either, and the
+    // temporary file may be empty or cut off: that save never happened, so there is still no password. Taken
+    // over as it is, such a file would lock the portal for good.
+    char whole[sizeof(storedPassword)];
+    if (readPasswordFile(kTempFile, whole, sizeof(whole)))
+    {
+      SPIFFS.rename(kTempFile, kFile);
+    }
+    else
+    {
+      trc(F("An unfinished portal password file is removed"));
+      SPIFFS.remove(kTempFile);
+    }
   }
   if (!SPIFFS.exists(kFile))
   {
@@ -41,21 +76,11 @@ void portalAuthBegin(){
 
   // A file that can't be read doesn't mean "no password": the portal stays locked
   state = portal::PasswordState::Unreadable;
-  File file = SPIFFS.open(kFile, "r");
-  if (!file)
-  {
-    return;
-  }
-  JsonDocument json;
-  DeserializationError error = deserializeJson(json, file);
-  file.close();
-  const char* stored = json["password"];
-  if (error || stored == NULL || strlen(stored) != portal::kStoredPasswordLength)
+  if (!readPasswordFile(kFile, storedPassword, sizeof(storedPassword)))
   {
     trc(F("The portal password file can't be read"));
     return;
   }
-  strlcpy(storedPassword, stored, sizeof(storedPassword));
   if (deviceCryptoWorks() && portal::storedPasswordReadable(deviceCrypto(), storedPassword))
   {
     state = portal::PasswordState::Set;
@@ -127,8 +152,11 @@ bool setPortalPassword(const char* password){
   }
   size_t written = serializeJson(json, file);
   file.close();
-  if (written == 0)
+  // Also a file that is cut short (the flash is full, a write failed): renamed, it would replace the password
+  // that works by one that can't be read, and lock the portal for good
+  if (written == 0 || written != measureJson(json))
   {
+    trc(F("Can't write the portal password file"));
     SPIFFS.remove(kTempFile);
     return false;
   }

@@ -49,24 +49,39 @@ static void test_zone_config() {
 static void test_zone_attributes() {
   char payload[192];
   JsonDocument doc;
-  TEST_ASSERT_TRUE(hass::zoneAttributes(payload, sizeof(payload), "Zone A", 9, "Instant (Sleep/Full Arm)") > 0);
+  const hass::ZoneAttributeSelection all = {true, true, true};
+  TEST_ASSERT_TRUE(hass::zoneAttributes(payload, sizeof(payload), "Zone A", 9, "Instant (Sleep/Full Arm)", all) > 0);
   TEST_ASSERT_FALSE(deserializeJson(doc, payload));
   TEST_ASSERT_EQUAL_STRING("Zone A", doc["label"]);
   TEST_ASSERT_EQUAL(9, doc["zone_type"].as<int>());
   TEST_ASSERT_EQUAL_STRING("Instant (Sleep/Full Arm)", doc["zone_type_friendly"]);
 
   // Zone definitions not known yet: the label only
-  TEST_ASSERT_TRUE(hass::zoneAttributes(payload, sizeof(payload), "Zone A", -1, "ignored") > 0);
+  TEST_ASSERT_TRUE(hass::zoneAttributes(payload, sizeof(payload), "Zone A", -1, "ignored", all) > 0);
   TEST_ASSERT_EQUAL_STRING("{\"label\":\"Zone A\"}", payload);
 
   // A type without a name: the number only
-  hass::zoneAttributes(payload, sizeof(payload), "Zone A", 40, NULL);
+  hass::zoneAttributes(payload, sizeof(payload), "Zone A", 40, NULL, all);
   TEST_ASSERT_FALSE(deserializeJson(doc, payload));
   TEST_ASSERT_EQUAL(40, doc["zone_type"].as<int>());
   TEST_ASSERT_TRUE(doc["zone_type_friendly"].isNull());
 
+  // Single attributes switched off: the label only, then the type number only
+  const hass::ZoneAttributeSelection labelOnly = {true, false, false};
+  hass::zoneAttributes(payload, sizeof(payload), "Zone A", 9, "Instant (Sleep/Full Arm)", labelOnly);
+  TEST_ASSERT_EQUAL_STRING("{\"label\":\"Zone A\"}", payload);
+
+  const hass::ZoneAttributeSelection typeOnly = {false, true, false};
+  hass::zoneAttributes(payload, sizeof(payload), "Zone A", 9, "Instant (Sleep/Full Arm)", typeOnly);
+  TEST_ASSERT_EQUAL_STRING("{\"zone_type\":9}", payload);
+
+  // Everything off: empty attributes
+  const hass::ZoneAttributeSelection none = {false, false, false};
+  hass::zoneAttributes(payload, sizeof(payload), "Zone A", 9, "Instant (Sleep/Full Arm)", none);
+  TEST_ASSERT_EQUAL_STRING("{}", payload);
+
   char small[16];
-  TEST_ASSERT_EQUAL(0, hass::zoneAttributes(small, sizeof(small), "Zone A", 9, "Instant (Sleep/Full Arm)"));
+  TEST_ASSERT_EQUAL(0, hass::zoneAttributes(small, sizeof(small), "Zone A", 9, "Instant (Sleep/Full Arm)", all));
   TEST_ASSERT_EQUAL_STRING("", small);
 }
 

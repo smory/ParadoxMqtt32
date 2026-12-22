@@ -22,6 +22,10 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
 - `src/main.h`: compile‑time config (`Hostname`, `TZ_INFO`, panel pins, timing constants, `PanelRxBufferSize`, `PANEL_DEBUG`).
 - `src/PanelLink`: serial frames to and from the panel. `src/PanelCommands`: login, status, control and set date.
   `src/PanelEvents`: panel events published on MQTT. `src/ArmState`: arm state for Home Assistant and HomeKit.
+- `src/Zones`: which zones the panel uses (zone definitions, cached in `/zones.json`). `src/ZoneConfig`: the
+  settings of the portal's Zones page (`/zoneconfig.json`): which zones are broadcast, their sensor kinds, which
+  attributes. `src/ZoneState`: each zone's state and label from the events, and the zone topics published from
+  them. `src/Discovery`: Home Assistant discovery.
 - `src/CommandHandler`: messages on the in topic. `src/Mqtt`: the broker connections (unencrypted and over TLS,
   one or both) and publishing. `src/BrokerCertificate`: the certificates the encrypted broker's is checked against.
   `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table, in groups and pages;
@@ -36,6 +40,8 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
   `lib/PortalCore`: the portal's lock, password rules and record, form fields, HTML and sealed text, also without
   Arduino dependencies. `lib/MqttCore`: the logic of the broker connections (retry times, messages that arrive
   twice, where a saved login may go, certificate dates, failure messages), also without Arduino dependencies.
+  `lib/ZoneCore`: the zone settings and the learned zone labels with their file formats, also without Arduino
+  dependencies.
 - `lib/Simple-Timer-Library-master`: vendored library.
 - `platformio.ini`: the platform is pinned to an exact version (`espressif32@9.0.0`, Arduino core 4.0). Update it only on
   purpose, then check the core's changes that don't show as build errors (Arduino core 3 moved UART2's default pins, and
@@ -95,8 +101,20 @@ Check changes by running the tests, building both envs and testing on the device
   A setting that is a login is marked as sealed in the table, never written to `/config.json` as plain text.
 - `saveSettings()` changes only the file. The settings in use stay as they were at the start until the bridge
   restarts, so a module never works with half old, half new settings: after a save, restart (`SavedRestart`).
+- The zone settings are the exception to that: `saveZoneConfig()` writes them and uses them at once. After it,
+  call `publishDiscovery()` and `publishZoneTopics()`. A zone that is switched off is published nowhere when it
+  opens or closes: a new topic that carries zone states has to ask `zoneBroadcastEnabled()`, and one that
+  carries a zone's label has to ask `zoneLabelsPublished()` (which events have a zone's label:
+  `paradox::eventHasZoneLabel()`). The zone topics
+  (`hassio/zoneN`, its attributes, `HomeKit/zoneN`) are published only in `ZoneState`; its `publishZoneTopics()`
+  brings what the brokers retain of the zones in line, and also runs when a broker connects.
 - Everything published goes through `mqttPublish()` or `sendMQTT()` (`Mqtt.h`), which reach every connected broker:
   no module holds an MQTT client of its own. Connection tries happen only in the main loop, never inside a publish.
+- `sendMQTT()` handles incoming MQTT traffic first, so a message can arrive inside any publish. Its handler must
+  not talk to the panel there: in-topic messages are only queued (`handleInMessage()`), and the main loop runs
+  them (`runPendingCommands()`). Don't use `inData` after something was published: take what is needed first.
+- What a broker retains is published again when it connects (`onBrokerConnected()` in `main.cpp`: discovery, the
+  zone topics, the arm state), because a publish while no broker is connected is lost.
 - The encrypted connection always checks the broker's certificate and its name. Don't add a way around that
   (`setInsecure()`, an "ignore certificate errors" setting). A saved password is sent only to the broker it was
   saved for (`lib/MqttCore/MqttLogin.h`): a new setting that decides where a login goes belongs into that rule.

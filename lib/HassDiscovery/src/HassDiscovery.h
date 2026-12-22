@@ -35,10 +35,20 @@ void configTopic(char* out, size_t outSize, const char* prefix, const char* comp
 size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device& device, int zone,
                   const char* stateTopic, const char* attributesTopic, const char* deviceClass);
 
+// Which of a zone's attributes to publish. A field left false is kept out of the JSON, so the user can switch
+// single attributes off (see src/ZoneConfig). zoneType and typeName are left out anyway when they aren't known.
+struct ZoneAttributeSelection {
+  bool label;
+  bool zoneType;          // "zone_type", the number
+  bool zoneTypeFriendly;  // "zone_type_friendly", the name
+};
+
 // Attributes of a zone, for the attributesTopic of zoneConfig():
 // {"label":"<zone label>","zone_type":9,"zone_type_friendly":"Instant (Sleep/Full Arm)"}. zoneType is negative
-// while the zone definitions aren't known (label only); typeName may be NULL (no zone_type_friendly).
-size_t zoneAttributes(char* out, size_t outSize, const char* label, int zoneType, const char* typeName);
+// while the zone definitions aren't known (zone_type and zone_type_friendly left out); typeName may be NULL (no
+// zone_type_friendly). select keeps single attributes out; the result can be "{}" when all are off.
+size_t zoneAttributes(char* out, size_t outSize, const char* label, int zoneType, const char* typeName,
+                      const ZoneAttributeSelection& select);
 
 // Alarm control panel for a partition. Home Assistant asks for the code on every arm and disarm and sends
 // {"password":"<code>","Command":"<action>","Subcommand":"<partition>"} to commandTopic; the panel checks the

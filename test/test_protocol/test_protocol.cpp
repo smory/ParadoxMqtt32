@@ -358,6 +358,25 @@ static void test_zone_definitions() {
   TEST_ASSERT_NULL(zoneTypeName(255));
 }
 
+static void test_events_with_a_zone_label() {
+  // Opening and closing, and what else the panel reports of one zone
+  const uint8_t zoneEvents[] = {0, 1, 12, 14, 16, 17, 18, 19, 20, 21, 24, 28, 35, 36, 37,
+                                38, 39, 41, 42, 43, 49, 50, 51, 52, 58, 59};
+  bool expected[256] = {false};
+  for (uint8_t event : zoneEvents) {
+    expected[event] = true;
+  }
+  // Every other event has a user's label (29, 31-33: who armed or disarmed), a module's, or none
+  for (int event = 0; event < 256; event++) {
+    TEST_ASSERT_EQUAL_MESSAGE(expected[event], eventHasZoneLabel((uint8_t)event), "event");
+  }
+  TEST_ASSERT_FALSE(eventHasZoneLabel(2));   // partition status
+  TEST_ASSERT_FALSE(eventHasZoneLabel(29));  // arming by a user
+  TEST_ASSERT_FALSE(eventHasZoneLabel(31));  // disarming by a user
+  TEST_ASSERT_FALSE(eventHasZoneLabel(44));  // new trouble
+  TEST_ASSERT_FALSE(eventHasZoneLabel(53));  // wireless module supervision trouble
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_start_frame);
@@ -377,5 +396,6 @@ int main() {
   RUN_TEST(test_voltages);
   RUN_TEST(test_panel_info);
   RUN_TEST(test_zone_definitions);
+  RUN_TEST(test_events_with_a_zone_label);
   return UNITY_END();
 }

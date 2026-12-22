@@ -4,10 +4,14 @@
 
 #include "main.h"
 
-// A message on the in topic. Never traces the payload: commands carry the user code.
+// A message on the in topic, as the MQTT client hands it over. It is only queued (and wiped from the client's
+// buffer): the client's callback can be in the middle of an event being published or of a running command.
+// Never traces the payload: commands carry the user code.
 void handleInMessage(byte* payload, unsigned int length);
 
-// Call from loop(): runs a command whose time has come (setdate waits for the next full minute).
+// Call from loop(), and only from there: runs the queued messages in order, and a command whose time has come
+// (setdate waits for the next full minute). So a command never runs inside another one or inside the handling of
+// a panel event.
 void runPendingCommands();
 
 #endif

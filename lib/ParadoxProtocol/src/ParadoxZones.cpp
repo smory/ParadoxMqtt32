@@ -79,4 +79,38 @@ const char* zoneDeviceClass(uint8_t type) {
   }
 }
 
+bool eventHasZoneLabel(uint8_t event) {
+  switch (event) {
+    case 0:   // zone OK
+    case 1:   // zone open
+    case 12:  // cold start wireless zone
+    case 14:  // bypass programming
+    case 16:  // wireless smoke maintenance signal
+    case 17:  // delay zone alarm transmission
+    case 18:  // zone signal strength weak 1
+    case 19:  // ... weak 2
+    case 20:  // ... weak 3
+    case 21:  // ... weak 4
+    case 24:  // fire delay started
+    case 28:  // StayD pass acknowledged
+    case 35:  // zone bypassed
+    case 36:  // zone in alarm
+    case 37:  // fire alarm
+    case 38:  // zone alarm restore
+    case 39:  // fire alarm restore
+    case 41:  // zone shutdown
+    case 42:  // zone tampered
+    case 43:  // zone tamper restore
+    case 49:  // low battery on zone
+    case 50:  // low battery on zone restore
+    case 51:  // zone supervision trouble
+    case 52:  // zone supervision restore
+    case 58:  // zone forced
+    case 59:  // zone included
+      return true;
+    default:
+      return false;
+  }
+}
+
 }  // namespace paradox

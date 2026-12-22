@@ -80,13 +80,14 @@ there isn't used for 180 s, the board restarts and tries the network again.
 ### The portal
 
 From then on the same portal is on your network, at http://paradox32ctl.local or the board's IP address, with the
-pages **Status**, **Wi-Fi**, **MQTT** and **Password**.
+pages **Status**, **Wi-Fi**, **MQTT**, **Zones** and **Password**.
 
 - The portal is locked. The portal password unlocks it for the browser it was entered in. It locks again when it
   isn't used for 5 minutes (and 30 minutes after unlocking at the latest), **when something is saved**, and with
   the **Lock** button.
 - After 5 wrong passwords the next try has to wait: 30 s, then twice as long each time, up to 15 minutes.
-- Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them.
+- Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them. Saving the **Zones** page takes effect
+  at once, without a restart.
 - A saved MQTT password is never shown. Leave its field empty to keep it, or tick *Remove the saved one*.
 - While no broker is connected, the bridge stays on the network, and the Status page says for each connection why.
 - `resetwifi=1` on the in topic makes the bridge forget its Wi-Fi network and open the access point. The portal
@@ -99,6 +100,41 @@ as a reminder.
 
 **A lost portal password** can't be read back or reset. Erase the board (`pio run -t erase`), flash it and set it up
 again.
+
+### The Zones page
+
+The **Zones** page lists every zone the panel uses, as "Zone N" with its label from the panel. The bridge learns
+a zone's label from the zone's events (the panel sends it with each one) and keeps it in flash, so a zone shows
+its label once it has opened or closed for the first time, and after a restart too. For each zone you can:
+
+- **Untick it** to switch it off. The bridge then publishes nothing when the zone opens or closes: not on
+  `hassio/zoneX` and `HomeKit/zoneX`, and not on `out` either. It removes what the broker retains of the zone
+  (its last state and its attributes) and removes the zone from Home Assistant. Tick it again and the zone is
+  announced again, with the state the bridge last saw (it keeps following a zone that is switched off). A zone
+  that hasn't opened or closed since the bridge started shows as unknown until it does.
+- **Set its sensor kind** (Not specified, Motion, Door, Window, Other), which sets the Home Assistant
+  `device_class` so the right icon shows. The panel's zone type describes how a zone arms, not what the sensor is,
+  so the kind can't be read from the panel: it is not specified until you choose it. A zone whose kind isn't
+  specified gets the class its zone type implies, if any (that tells for fire, gas, heat, water, freeze and panic
+  zones only). Other means no class at all.
+
+The card below the list chooses which attributes are published with every zone: the **label**, the **zone type**
+(the panel's number) and the **zone type name**. An attribute that is unticked is also removed from what the broker
+retains: at once for the zones whose label the bridge knows, and for all zones when the label itself is unticked.
+
+**Label** counts for everything the bridge publishes, not only for the attributes. Unticked, a zone's label is
+left out of the panel's events on `out` (the `data` field is then empty for every event that is about a zone:
+opening and closing, bypass, alarm, tamper, low battery and so on) and of `HomeKit/zoneX` (`zoneName` is empty).
+Labels of other events, such as the user who armed, are not the zones' and stay.
+
+Saving the page takes effect at once, without a restart, and needs no panel code: the page only decides what the
+bridge publishes. While no broker is connected, the change reaches the broker when it connects. The settings are
+kept in `/zoneconfig.json`, the labels in `/zonelabels.json` (as plain text, like the zone types in `/zones.json`).
+
+Not affected: what else the panel reports of a zone that is switched off (an alarm, a tamper, a bypass) is still
+sent on `out`, and the reply to `panelstatus` on `status/ZoneStatus` still lists every zone. Removing a zone from
+Home Assistant removes its entity there; whether a name or an area you gave it comes back when the zone is switched
+on again depends on Home Assistant.
 
 ### Settings in `src/main.h`
 
@@ -203,7 +239,7 @@ All topics start with the hostname (`paradox32CTL`).
 | Topic | Retained | Content |
 |---|---|---|
 | `paradox32CTL/LWT` | yes | `ON` while the bridge is connected, `OFF` otherwise (the broker publishes that when the connection breaks) |
-| `paradox32CTL/out` | no | Every panel event: `{"DTofEvent":"26/12/19 13:36","event":1,"sub_event":3,"partition":0,"sub_eventD":"","eventD":"Zone open","data":"<zone label>"}` |
+| `paradox32CTL/out` | no | Every panel event: `{"DTofEvent":"26/12/19 13:36","event":1,"sub_event":3,"partition":0,"sub_eventD":"","eventD":"Zone open","data":"<zone label>"}`. Not the opening and closing of a zone that is switched off on the Zones page, and `data` is empty for a zone's events while **Label** is unticked there |
 | `paradox32CTL/in` | | Commands (see Commands) |
 | `paradox32CTL/status` | no | Bridge messages, for example `{"status":"System Ready"}`, `{"status":"Problem connecting to panel"}`, `{"status":"No reply to command"}`, `{"status":"Panel rejected command","code":1}` |
 | `paradox32CTL/status/ACFailure` | no | `{"ACfailure":true}` when mains power fails, `false` when it is back |
@@ -215,16 +251,16 @@ All topics start with the hostname (`paradox32CTL`).
 
 | Topic | Retained | Content |
 |---|---|---|
-| `paradox32CTL/hassio/zoneX` | yes | Zone X (1-32): `ON` (open) or `OFF`. With `usePartitions`: `paradox32CTL/hassio/<partition>/zoneX` |
-| `paradox32CTL/hassio/zoneX/attributes` | yes | The zone's label and type from the panel: `{"label":"<zone label>","zone_type":9,"zone_type_friendly":"Instant (Sleep/Full Arm)"}`. Published with the zone's first event after a start, and with a later event when the label or the type has changed. The type is left out until the zone definitions are known |
-| `paradox32CTL/hassio/Arm/N` | yes | Partition N (0, or 1 with `usePartitions`): `disarmed`, `armed_home` (stay), `armed_night` (sleep), `armed_away`, `pending` (exit delay), `triggered` |
+| `paradox32CTL/hassio/zoneX` | yes | Zone X (1-32): `ON` (open) or `OFF`. With `usePartitions`: `paradox32CTL/hassio/<partition>/zoneX`. Published with each event of the zone, and again when a broker connects. Empty (nothing retained) for a zone that is switched off on the Zones page or that the panel doesn't use |
+| `paradox32CTL/hassio/zoneX/attributes` | yes | The zone's label and type from the panel: `{"label":"<zone label>","zone_type":9,"zone_type_friendly":"Instant (Sleep/Full Arm)"}`, or fewer of them (see the Zones page). Published when a broker connects, once the bridge knows the zone's label, and with an event of the zone when they have changed. The type is left out until the zone definitions are known. Empty for a zone that isn't published |
+| `paradox32CTL/hassio/Arm/N` | yes | Partition N (0, or 1 with `usePartitions`): `disarmed`, `armed_home` (stay), `armed_night` (sleep), `armed_away`, `pending` (exit delay), `triggered`. Published when it changes, and again when a broker connects, once the bridge knows it (from an event or a `panelstatus` 1 since its start) |
 | `paradox32CTL/hassio/ArmUser` | no | Who armed or disarmed: `{"text":"Disarmed by <user label>","action":"disarmed","user":7,"label":"<user label>","partition":0,"time":"26/12/19 21:54"}`. For special arming and disarming (auto-arming, keyswitch, software) `text` says how instead, without `user` and `label` |
 
 ### HomeKit (Homebridge)
 
 | Topic | Retained | Content |
 |---|---|---|
-| `paradox32CTL/HomeKit/zoneX` | no | `{"zone":3,"zoneName":"<zone label>","partition":0,"state":true}` |
+| `paradox32CTL/HomeKit/zoneX` | no | `{"zone":3,"zoneName":"<zone label>","partition":0,"state":true}`. Not for a zone that is switched off on the Zones page; `zoneName` is empty while **Label** is unticked there |
 | `paradox32CTL/HomeKit/N/armState` | no | `{"SecuritySystemCurrentState":3}`, and `{"SecuritySystemTargetState":...}` when an arm or disarm command arrives (0 stay, 1 away, 2 night, 3 disarmed, 4 alarm) |
 
 ## Home Assistant
@@ -242,20 +278,22 @@ the model shows as "Paradox panel". The device has:
 - **Alarm** (alarm control panel) for partition 0, and partition 1 with `usePartitions`. Home Assistant asks for the
   code on every arm and disarm and sends it as a normal command to the in topic; the panel checks it. Night arm
   uses the panel's sleep mode and shows as armed night. The exit delay shows as arming.
-- **Zone N** (binary sensor) for each zone the panel uses. Names are generic: rename them in Home Assistant and set
-  "Show as" (door, motion ...). Fire, gas, heat, water, freeze, panic and hold-up zones get a matching class.
-  Once the zone has sent an event, its label from the panel shows as the attribute `label`, and its type as
-  `zone_type` (the panel's number) and `zone_type_friendly` (Paradox's name for it). The name says in which arm
-  modes the zone is armed: "Instant (Sleep/Full Arm)" is armed in sleep and full arm and not in stay; without a mode,
-  as in "Instant" or "Entry Delay 1", it is armed in all of them. Note that the labels (usually room names) and
-  types (which zones an arm mode leaves unarmed) are then stored on the broker (retained) and in Home Assistant's
-  database and backups.
+- **Zone N** (binary sensor) for each zone the panel uses, unless it is switched off on the **Zones** page (see
+  [The Zones page](#the-zones-page)). Its Home Assistant icon follows the sensor kind set on that page, or the
+  panel's zone type while that isn't specified (fire, gas, heat, water, freeze, panic and hold-up zones get a
+  matching class). Once the zone has sent an event, its label from the panel shows as the attribute `label`, and
+  its type as `zone_type` (the panel's number) and `zone_type_friendly` (Paradox's name for it). Each of these
+  three can be switched off for all zones on the Zones page. The type name says in which arm modes the zone is
+  armed: "Instant (Sleep/Full Arm)" is armed in sleep and full arm and not in stay; without a mode, as in
+  "Instant" or "Entry Delay 1", it is armed in all of them. Note that the labels (usually room names) and types
+  (which zones an arm mode leaves unarmed) are then stored on the broker (retained) and in Home Assistant's
+  database and backups. The bridge itself keeps the labels in its flash, whether they are published or not.
 - **Last arm/disarm** (sensor) from `hassio/ArmUser`, with the user, action and time as attributes. It isn't
   retained, so it is empty after a Home Assistant restart until the next arm or disarm. Arming and disarming
   from Home Assistant show as done through software; Home Assistant's logbook shows which of its users did it.
 
 All of the panel's entities are unavailable while the bridge is offline. The bridge publishes the discovery messages when it
-connects, when Home Assistant restarts, and when the zones change.
+connects, when Home Assistant restarts, and when the zones change (on the panel, or on the Zones page).
 
 Which zones are in use comes from the panel's zone definitions (zone types only, no labels). The panel allows that
 read only after a login, so the bridge reads them after the first command with a valid code after each start (for
@@ -299,7 +337,7 @@ form; the status topic says so.
 | `PGM_ON`, `PGM_OFF` | PGM output (0-31) | Switch a PGM output |
 | `panelstatus` | `0` | Troubles, voltages and open zones (status/PanelStatus0, status/ZoneStatus) |
 | `panelstatus` | `1` | Arm and alarm flags of both partitions (status/N/PanelStatus1) and the arm state |
-| `armstate` | | Publish the current arm state again |
+| `armstate` | | Publish the current arm state again (nothing while the bridge doesn't know it yet: `panelstatus` 1 reads it) |
 | `setdate` | | Set the panel clock from NTP (time zone `TZ_INFO`), at the next full minute (see below) |
 | `readzones` | | Read the zone definitions again (Home Assistant discovery) |
 
@@ -317,9 +355,10 @@ code is sent once only, also when no reply comes (the reply to a wrong code can 
 never resent (bypass toggles), because repeated wrong codes can lock the keypad. Problems are reported on the status
 topic.
 
-Messages that arrive while a command runs wait in a queue of 4 and run after it. Messages longer than 256 bytes and
-messages beyond a full queue are dropped, and once the command is done the status topic reports them, for example
-`{"status":"Bridge busy, command dropped","count":2}`.
+Commands run one at a time, in the order they arrive, and never in the middle of a panel event that is being
+published. Messages that arrive while a command runs wait in a queue of 4 and run after it. Messages longer than
+256 bytes and messages beyond a full queue are dropped, and once the command is done the status topic reports them,
+for example `{"status":"Bridge busy, command dropped","count":2}`.
 
 ### Bridge settings
 
@@ -381,6 +420,7 @@ Otherwise it behaves like the normal build.
 
 - `src/`: the firmware. `main.cpp` (setup and loop), `main.h` (settings), `PanelLink` (serial frames), `PanelCommands`
   (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
+  `ZoneConfig` (the settings of the Zones page), `ZoneState` (each zone's state and label, and the zone topics),
   `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt` (the broker connections, unencrypted and over
   TLS), `BrokerCertificate` (the certificates the encrypted broker's is checked against), `BridgeSettings`
   (settings in the portal and `/config.json`), `Portal` (the web portal: lock, pages, forms), `PortalPages` (its
@@ -390,7 +430,8 @@ Otherwise it behaves like the normal build.
 - `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing. `lib/HassDiscovery`:
   the discovery messages. `lib/PortalCore`: the portal's lock, password rules, form fields, HTML and sealed text.
   `lib/MqttCore`: the logic of the broker connections (retry times, messages that arrive twice, where a saved
-  login may go, certificate dates, what to say when a connection fails). All without Arduino dependencies.
+  login may go, certificate dates, what to say when a connection fails). `lib/ZoneCore`: the zone settings and the
+  learned zone labels, with their file formats. All without Arduino dependencies.
 - `test/`: unit tests for these libraries, run on the computer with `pio test -e native`.
 
 ### Adding to the portal
@@ -441,6 +482,8 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
   the broker's certificate is always checked, against the public authorities or a certificate from the portal
   (self-signed, or your own authority's). MQTT user names and passwords are kept encrypted on the board. The
   Status page says why a broker isn't connected.
+- A Zones page in the portal: each zone the panel uses can be switched off (no longer published, and removed from
+  Home Assistant) and given a sensor kind, and each zone attribute can be switched off for all zones.
 
 ## Upstream release log
 

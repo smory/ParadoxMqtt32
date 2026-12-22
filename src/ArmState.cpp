@@ -110,24 +110,30 @@ void sendHomeBridgeState(int _partition, SecuritySystemStates _SystemState, Secu
   sendCharMQTT(topic, output, false);
 }
 
+// True once an event or a status read has shown the partition's arm state. Until then the state is empty, and
+// publishing that would remove the state the broker retains from before the bridge's restart (and tell HomeKit
+// "armed stay", which is what 0 means there).
+static bool known(const paradoxArm& status){
+  return status.stringArmStatus.length() > 0;
+}
+
 void sendArmStatus(){
   char ZoneTopic[128];
-  if (Hassio)
+  int partitions = usePartitions ? 2 : 1;
+  for (int partition = 0; partition < partitions; partition++)
   {
-    sprintf(ZoneTopic, "%s/%d", root_topicHassioArm, hassioStatus[0].Partition);
-    sendMQTT(ZoneTopic, hassioStatus[0].stringArmStatus, true);
-    if (usePartitions)
+    if (Hassio && known(hassioStatus[partition]))
     {
-      sprintf(ZoneTopic, "%s/%d", root_topicHassioArm, hassioStatus[1].Partition);
-      sendMQTT(ZoneTopic, hassioStatus[1].stringArmStatus, true);
+      sprintf(ZoneTopic, "%s/%d", root_topicHassioArm, hassioStatus[partition].Partition);
+      sendMQTT(ZoneTopic, hassioStatus[partition].stringArmStatus, true);
     }
   }
-  if (HomeKit)
+  for (int partition = 0; partition < partitions; partition++)
   {
-    sendHomeBridgeState(homekitStatus[0].Partition, SecuritySystemStates::SecuritySystemCurrentState, static_cast<SecuritySystemCurrentStates>(homekitStatus[0].intArmStatus));
-    if (usePartitions)
+    if (HomeKit && known(homekitStatus[partition]))
     {
-      sendHomeBridgeState(homekitStatus[1].Partition, SecuritySystemStates::SecuritySystemCurrentState, static_cast<SecuritySystemCurrentStates>(homekitStatus[1].intArmStatus));
+      sendHomeBridgeState(homekitStatus[partition].Partition, SecuritySystemStates::SecuritySystemCurrentState,
+                          static_cast<SecuritySystemCurrentStates>(homekitStatus[partition].intArmStatus));
     }
   }
 }
