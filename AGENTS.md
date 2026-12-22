@@ -26,7 +26,9 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
   settings of the portal's Zones page (`/zoneconfig.json`): which zones are broadcast, their sensor kinds, which
   attributes. `src/ZoneState`: each zone's state and label from the events, and the zone topics published from
   them. `src/Discovery`: Home Assistant discovery.
-- `src/CommandHandler`: messages on the in topic. `src/Mqtt`: the broker connections (unencrypted and over TLS,
+- `src/CommandHandler`: messages on the in topic. `src/BridgeUsers`: the bridge's users (`/users.json`), whose
+  commands carry the one-time code of an authenticator app instead of a panel code, and the newest used time
+  step (NVS). `src/UsersPage`: their portal page. `src/Mqtt`: the broker connections (unencrypted and over TLS,
   one or both) and publishing. `src/BrokerCertificate`: the certificates the encrypted broker's is checked against.
   `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table, in groups and pages;
   logins sealed).
@@ -41,7 +43,9 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
   Arduino dependencies. `lib/MqttCore`: the logic of the broker connections (retry times, messages that arrive
   twice, where a saved login may go, certificate dates, failure messages), also without Arduino dependencies.
   `lib/ZoneCore`: the zone settings and the learned zone labels with their file formats, also without Arduino
-  dependencies.
+  dependencies. `lib/UserCore`: one-time codes (TOTP: SHA-1, HMAC, Base32), the users with their rights, sealed
+  records and file format, and the check of a command's code (used codes, wrong codes, the lock), also without
+  Arduino dependencies.
 - `lib/Simple-Timer-Library-master`: vendored library.
 - `platformio.ini`: the platform is pinned to an exact version (`espressif32@9.0.0`, Arduino core 4.0). Update it only on
   purpose, then check the core's changes that don't show as build errors (Arduino core 3 moved UART2's default pins, and
@@ -64,7 +68,8 @@ fails.
 pio test -e native # unit tests for the libraries in lib/, on this computer
 ```
 
-Check changes by running the tests, building both envs and testing on the device. Tests use made‑up frames only (see Security).
+Check changes by running the tests, building both envs and testing on the device. Tests use made‑up frames, codes and
+keys only (see Security): the key in `test/test_users` is the RFCs' published test key.
 
 ## Security and privacy
 
@@ -81,7 +86,9 @@ Check changes by running the tests, building both envs and testing on the device
 
 ## Working with the live panel
 
-- Read‑only commands (`panelstatus` 0 and 1) may be sent without asking.
+- Read‑only commands (`panelstatus` 0 and 1) may be sent without asking, with the test panel code or in the test user's
+  name with a one-time code. Wrong one-time codes lock the test user for 3 hours after the fifth within an hour
+  (the Users page ends the lock): count them.
 - Arm, disarm, bypass, PGM and `setdate` only when the user asks, and arming or disarming only while the user is at home.
 - Don't resend a control command automatically (bypass toggles). Don't retry a login after an error reply (keypad lockout).
 - Flashing the device changes a live alarm bridge: say what will be flashed before doing it.
@@ -123,6 +130,24 @@ Check changes by running the tests, building both envs and testing on the device
 - The encrypted connection always checks the broker's certificate and its name. Don't add a way around that
   (`setInsecure()`, an "ignore certificate errors" setting). A saved password is sent only to the broker it was
   saved for (`lib/MqttCore/MqttLogin.h`): a new setting that decides where a login goes belongs into that rule.
+- The users are a second exception to "restart after a save": `saveUsers()` writes them and uses them at once.
+  A page that changes them works on a copy and hands it to `saveUsers()`, so they change whole or not at all.
+- A user's panel code and authenticator key are sealed in one record (`lib/UserCore/UserStore.h`), together
+  with the user's name and rights. They are opened only where a command of that user is checked
+  (`Users::checkOtp()`) or the portal changes that user (`Users::open()`), and cleared right after. Nothing
+  may give them back: no page, no topic, no trace line. The one exception is a key the bridge made itself,
+  which the page that confirms the save shows once.
+- A change to a user never keeps the saved panel code: the form has to bring the code, and that one is saved.
+  Don't add a way to keep it "when the field is left empty" (whoever is in the portal could then give a user
+  a key of their own and send commands with a code they never knew), and never compare a typed code with the
+  saved one (the answer would let the saved code be guessed).
+- A command with `user` gets its panel code from `checkUserOtp()` only, never from the message. A new command
+  (`kCmd...`) needs its right in `usercore::permissionForCommand()`: until it has one, no user may run it.
+  Answers to a wrong code and to a name that doesn't exist must stay the same.
+- Never change what the boards have saved: the sealing purpose `panel-user`, the record's layout and version,
+  the numbers of the rights (`kMay...`), the keys in `/users.json`, and the NVS entry of the newest used time
+  step (namespace `users`, key `used_step`). A one-time code counts as used only once that step is written:
+  keep the write before the command runs, and keep refusing the command when the write fails.
 - Each commit must build on its own (`pio run` and `pio run -e debug`) and pass `pio test -e native`. One logical change per commit, message in the imperative.
 
 ## Git

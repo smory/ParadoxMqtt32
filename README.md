@@ -80,14 +80,14 @@ there isn't used for 180 s, the board restarts and tries the network again.
 ### The portal
 
 From then on the same portal is on your network, at http://paradox32ctl.local or the board's IP address, with the
-pages **Status**, **Wi-Fi**, **MQTT**, **Zones** and **Password**.
+pages **Status**, **Wi-Fi**, **MQTT**, **Zones**, **Users** and **Password**.
 
 - The portal is locked. The portal password unlocks it for the browser it was entered in. It locks again when it
   isn't used for 5 minutes (and 30 minutes after unlocking at the latest), **when something is saved**, and with
   the **Lock** button.
 - After 5 wrong passwords the next try has to wait: 30 s, then twice as long each time, up to 15 minutes.
-- Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them. Saving the **Zones** page takes effect
-  at once, without a restart.
+- Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them. Saving the **Zones** or the **Users**
+  page takes effect at once, without a restart.
 - A saved MQTT password is never shown. Leave its field empty to keep it, or tick *Remove the saved one*.
 - While no broker is connected, the bridge stays on the network, and the Status page says for each connection why.
 - `resetwifi=1` on the in topic makes the bridge forget its Wi-Fi network and open the access point. The portal
@@ -135,6 +135,96 @@ Not affected: what else the panel reports of a zone that is switched off (an ala
 sent on `out`, and the reply to `panelstatus` on `status/ZoneStatus` still lists every zone. Removing a zone from
 Home Assistant removes its entity there; whether a name or an area you gave it comes back when the zone is switched
 on again depends on Home Assistant.
+
+### The Users page
+
+With the **Users** page, commands can be sent without a panel code. A user of the bridge stands for a user code
+of the panel: the bridge keeps that code, and a command names the user and carries the current six-digit code of
+an authenticator app instead (TOTP, as Google Authenticator, Aegis, 2FAS and the others make it):
+
+```json
+{"user":"anna","otp":"123456","Command":"arm","Subcommand":"0"}
+```
+
+What crosses MQTT, Home Assistant or a chat with a bot is then a code that works once and for about a minute, not
+the code that opens the alarm at the keypad. The bridge keeps up to 8 users.
+
+**A user has**
+
+- a **name**, which a command gives as `user`: letters a-z, digits, `-`, `_` and `.`, at most 16. A command may
+  write it in upper case.
+- **what the user may do**: Disarm, Arm, Arm stay, Arm sleep, Bypass zones, Read the status (`panelstatus`,
+  `armstate`, `readzones`), Switch outputs (`PGM_ON`, `PGM_OFF`), Set the panel clock (`setdate`). A command the
+  user may not run reaches the panel in no form. What the panel itself allows that user code still counts on top.
+- the **panel code** the user's commands run with. Make a panel user for the bridge rather than using your own
+  code. Several users of the bridge can have the same panel code, with different rights.
+- the **authenticator key**. Leave its field empty and the bridge makes one (160 random bits) and shows it once,
+  on the page that confirms the save: type it into the app ("Enter a setup key", time-based). Or enter a key of
+  your own in Base32, 16 to 64 characters. The apps' usual choices fit: SHA-1, 6 digits, a new code every 30
+  seconds.
+
+The panel code and the key go into the bridge and don't come out again. The page never shows them, and a key the
+bridge made is shown that one time only. Both are kept in `/users.json`, encrypted with a key of the board (see
+Security).
+
+**Changing a user** (what the user may do, a new key, unlocking) takes the user's panel code again, and the code
+that was typed is the one saved from then on. So the saved code is of no use to someone who got into the portal
+without knowing it: a new key or more rights never come with the saved code. Removing a user takes nothing.
+
+**How a code is checked**
+
+- The bridge accepts the current code, the one before and the one after (`UserOtpStepsBack` and
+  `UserOtpStepsAhead` in `main.h`), for the time a command travels and a phone's clock that is off a little.
+- A code works **once**. A code that was accepted, and every older one, is refused from then on: for another
+  command too, after a restart of the bridge, and when the bridge's clock is set back. So one code runs one
+  command: a second command needs the app's next code, at most 30 seconds later.
+- It needs the time (NTP). Until the bridge has it, no user's command runs.
+- **Wrong codes lock a user**: 5 within 60 minutes lock the user for 3 hours (`UserOtpAttempts`,
+  `UserOtpAttemptWindowSeconds`, `UserLockSeconds`). A right code ends the count. The page shows the lock and
+  ends it with **Unlock**; a restart of the bridge ends it too. A code that was used before doesn't count as a
+  wrong one.
+- Nothing is computed ahead of a command. When a command names a user, the bridge opens that user's record,
+  computes the three codes around now and clears them again. On an ESP32 that takes about 4 ms, and 9 ms when
+  the code is a new one and is written to the flash as used; a name that is no user's costs nothing. Between
+  commands, nothing of a user is open in memory. The users take about 1 KB of memory, whether there are any or
+  not.
+
+**Commands with a panel code** (`{"password":"1234", ...}`) run as before as long as the first box of the page is
+ticked. Untick it once nothing needs them: the bridge then runs only its users' commands, and a panel code sent
+over MQTT is good for nothing. Home Assistant's discovered alarm panel sends the panel code, so it stops arming
+and disarming then.
+
+What the status topic says about a user's command:
+
+| Message | Meaning |
+|---|---|
+| `{"status":"Command accepted","user":"anna"}` | The code was right and new, and the command runs |
+| `{"status":"Command not run: user or one-time code not accepted"}` | No such user, or a wrong code: the same answer for both |
+| `{"status":"Command not run: one-time code already used, wait for the next one","user":"anna"}` | The code was accepted before, or is older than one that was |
+| `{"status":"Command not run: not allowed for this user","user":"anna"}` | The code was right, the command isn't among what the user may do. The code is used up |
+| `{"status":"User locked after wrong one-time codes","user":"anna","minutes":180}` | This wrong code locked the user |
+| `{"status":"Command not run: user locked","user":"anna","minutes_left":172}` | Nothing was checked |
+| `{"status":"Command not run: the bridge has no time yet"}` | No NTP time yet |
+| `{"status":"Command not run: this user can't be read on this board, save it again in the portal","user":"anna"}` | The users come from another board, or the board's key was erased |
+| `{"status":"Command not run: commands with a panel code are switched off"}` | A command with `password`, while the box is unticked |
+
+From Home Assistant, a script like this sends a user's command (the code as text, so a leading zero stays):
+
+```yaml
+script:
+  alarm_command:
+    fields:
+      user: {}
+      otp: {}
+      command: {}
+    sequence:
+      - action: mqtt.publish
+        data:
+          topic: paradox32CTL/in
+          payload: '{"user":"{{ user }}","otp":"{{ otp }}","Command":"{{ command }}","Subcommand":"0"}'
+```
+
+What this protects and what it doesn't: see Security and [docs/users-security.md](docs/users-security.md).
 
 ### Settings in `src/main.h`
 
@@ -327,6 +417,13 @@ Commands go to `paradox32CTL/in` as JSON:
 the bridge rather than using your own code. A command without such a code is not run and reaches the panel in no
 form; the status topic says so.
 
+Instead of the panel code, a command can name a user of the bridge and carry the one-time code of that user's
+authenticator app (see "The Users page"). Its `password`, if it has one, isn't read:
+
+```json
+{"user":"anna","otp":"123456","Command":"arm","Subcommand":"0"}
+```
+
 | Command | Subcommand | What it does |
 |---|---|---|
 | `arm` | partition (0-1) | Arm away |
@@ -389,6 +486,16 @@ Plain text messages on the in topic:
   server of their own and collect the password there.) This can't protect the unencrypted connection's password
   from someone on the network, who can read it there anyway. In the board's memory the login is plain: the bridge
   needs it to log in.
+- With users (see "The Users page"), commands carry a one-time code instead of a panel code. The bridge then
+  keeps the users' panel codes and authenticator keys itself, in `/users.json`, encrypted like the MQTT logins
+  (AES-256-GCM with a key of this board, each record filled up to the same length). A record opens only for its
+  own user with the rights it was saved with: moved to another user in the file, or with other rights written
+  there, it doesn't open at all. Nothing gives a code or a key back, and every change to a user takes the panel
+  code again. A used one-time code stays used: the newest accepted time step is written to the flash before the
+  command runs. What this doesn't protect against, and what to do about it, is in
+  [docs/users-security.md](docs/users-security.md). In short: the one-time code isn't tied to the command it came
+  with, the bridge now holds panel codes (so the two points below about OTA and about someone holding the board
+  weigh more), and as long as commands with a panel code are allowed, they are the weaker way in.
 - OTA updates have no password. Anyone on the network can flash the board while OTA is allowed; send `ota=0` to
   block it until the next restart.
 - The setup access point uses a fixed password (`configParadox32`). It only opens when the board can't join Wi-Fi,
@@ -423,7 +530,8 @@ Otherwise it behaves like the normal build.
 - `src/`: the firmware. `main.cpp` (setup and loop), `main.h` (settings), `PanelLink` (serial frames), `PanelCommands`
   (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
   `ZoneConfig` (the settings of the Zones page), `ZoneState` (each zone's state and label, and the zone topics),
-  `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt` (the broker connections, unencrypted and over
+  `Discovery` (Home Assistant), `CommandHandler` (in topic), `BridgeUsers` (the users whose commands carry a
+  one-time code, `/users.json`), `UsersPage` (their portal page), `Mqtt` (the broker connections, unencrypted and over
   TLS), `BrokerCertificate` (the certificates the encrypted broker's is checked against), `BridgeSettings`
   (settings in the portal and `/config.json`), `Portal` (the web portal: lock, pages, forms), `PortalPages` (its
   own pages), `PortalAuth` (its password), `DeviceCrypto` (keys bound to the board), `WifiLink` (saved network,
@@ -433,7 +541,8 @@ Otherwise it behaves like the normal build.
   the discovery messages. `lib/PortalCore`: the portal's lock, password rules, form fields, HTML and sealed text.
   `lib/MqttCore`: the logic of the broker connections (retry times, messages that arrive twice, where a saved
   login may go, certificate dates, what to say when a connection fails). `lib/ZoneCore`: the zone settings and the
-  learned zone labels, with their file formats. All without Arduino dependencies.
+  learned zone labels, with their file formats. `lib/UserCore`: one-time codes (TOTP), the users with their sealed
+  records and file format, and the check of a command's code. All without Arduino dependencies.
 - `test/`: unit tests for these libraries, run on the computer with `pio test -e native`.
 
 ### Adding to the portal
@@ -486,6 +595,9 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
   Status page says why a broker isn't connected.
 - A Zones page in the portal: each zone the panel uses can be switched off (no longer published, and removed from
   Home Assistant) and given a sensor kind, and each zone attribute can be switched off for all zones.
+- A Users page in the portal: users whose commands carry the one-time code of an authenticator app (TOTP) instead
+  of a panel code, each with its own rights. The bridge keeps their panel codes encrypted, a code works once,
+  wrong codes lock a user, and commands with a panel code can be switched off.
 
 ## Upstream release log
 
