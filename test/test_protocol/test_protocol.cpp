@@ -358,6 +358,18 @@ static void test_zone_definitions() {
   TEST_ASSERT_NULL(zoneTypeName(255));
 }
 
+static void test_zone_partition_index() {
+  // Events and topics count the partitions from 0, the definitions from 1
+  TEST_ASSERT_EQUAL(0, zonePartitionIndex(kZonePartition1));
+  TEST_ASSERT_EQUAL(1, zonePartitionIndex(kZonePartition2));
+  // A zone of both partitions is listed once, under the first: never under a partition that doesn't exist
+  TEST_ASSERT_EQUAL(0, zonePartitionIndex(kZoneBothPartitions));
+  // ...as is a zone whose assignment is none of them (an unused zone has 0)
+  TEST_ASSERT_EQUAL(0, zonePartitionIndex(0));
+  TEST_ASSERT_EQUAL(0, zonePartitionIndex(4));
+  TEST_ASSERT_EQUAL(0, zonePartitionIndex(255));
+}
+
 static void test_events_with_a_zone_label() {
   // Opening and closing, and what else the panel reports of one zone
   const uint8_t zoneEvents[] = {0, 1, 12, 14, 16, 17, 18, 19, 20, 21, 24, 28, 35, 36, 37,
@@ -396,6 +408,7 @@ int main() {
   RUN_TEST(test_voltages);
   RUN_TEST(test_panel_info);
   RUN_TEST(test_zone_definitions);
+  RUN_TEST(test_zone_partition_index);
   RUN_TEST(test_events_with_a_zone_label);
   return UNITY_END();
 }

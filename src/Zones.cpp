@@ -29,11 +29,11 @@ bool zoneInUse(int zone){
 }
 
 int zoneTopicPartition(int zone){
-  if (!known || !validZone(zone) || zoneDefinitions[zone - 1].partition == 0)
+  if (!known || !validZone(zone))
   {
     return 0;
   }
-  return zoneDefinitions[zone - 1].partition - 1;
+  return paradox::zonePartitionIndex(zoneDefinitions[zone - 1].partition);
 }
 
 static int enabledZoneCount(){

@@ -110,7 +110,9 @@ Check changes by running the tests, building both envs and testing on the device
   carries a zone's label has to ask `zoneLabelsPublished()` (which events have a zone's label:
   `paradox::eventHasZoneLabel()`). The zone topics
   (`hassio/zoneN`, its attributes, `HomeKit/zoneN`) are published only in `ZoneState`; its `publishZoneTopics()`
-  brings what the brokers retain of the zones in line, and also runs when a broker connects.
+  brings what the brokers retain of the zones in line, and also runs when a broker connects. With
+  `usePartitions`, the partition in a zone's `hassio` topics is `zoneTopicPartition()` everywhere (discovery,
+  events, the retained topics), not the partition an event names: a zone of both partitions has one topic.
 - Everything published goes through `mqttPublish()` or `sendMQTT()` (`Mqtt.h`), which reach every connected broker:
   no module holds an MQTT client of its own. Connection tries happen only in the main loop, never inside a publish.
 - `sendMQTT()` handles incoming MQTT traffic first, so a message can arrive inside any publish. Its handler must

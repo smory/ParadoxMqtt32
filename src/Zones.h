@@ -16,8 +16,10 @@ bool zoneDefinitionsKnown();
 // True when the panel uses the zone (1..kZoneCount). False while the definitions aren't known.
 bool zoneInUse(int zone);
 
-// The partition in the zone's topics (see hassZoneTopic()): 0 or 1, as the zone's events have it. The definitions
-// store it 1-based. 0 while they aren't known.
+// The partition in the zone's topics (see hassZoneTopic()): 0 or 1, from the zone's definition (see
+// paradox::zonePartitionIndex(): a zone of both partitions is under 0). 0 while the definitions aren't known.
+// Discovery announces a zone's topics with it, and ZoneState publishes to them: a zone in use is under this
+// partition whatever partition its events name, so both always mean the same topics.
 int zoneTopicPartition(int zone);
 
 // Load the cached definitions (call after mounting SPIFFS).

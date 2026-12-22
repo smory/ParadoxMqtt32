@@ -30,11 +30,21 @@ const uint8_t kZoneWater24h = 20;
 const uint8_t kZoneFreeze24h = 21;
 const uint8_t kZonePanic24h = 22;
 
+// Partition assignment (second byte of a zone definition), as the panel's programming has it
+const uint8_t kZonePartition1 = 1;
+const uint8_t kZonePartition2 = 2;
+const uint8_t kZoneBothPartitions = 3;
+
 struct ZoneDefinition {
   uint8_t type;       // kZone... value; 0 = disabled
-  uint8_t partition;  // 1-based as the panel stores it (1 = partition 0 in events and topics)
+  uint8_t partition;  // kZonePartition... value: 1-based (1 = partition 0 in events and topics), 3 = both
   uint8_t options;    // bit flags (auto shutdown, bypassable, RF supervision, alarm type ...)
 };
+
+// The one partition a zone is listed under, as events and topics count them (0 or 1), from the partition
+// assignment of its definition: 1 for partition 2, else 0. A zone that belongs to both partitions is listed
+// under 0, as is one whose assignment is none of the three.
+int zonePartitionIndex(uint8_t assignment);
 
 // Address of memory read number index (0 .. kZoneDefinitionReads-1).
 uint16_t zoneDefinitionReadAddress(int index);
