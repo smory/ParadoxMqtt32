@@ -224,6 +224,8 @@ class WifiPart : public FormPart {
     char ssid[33];
     if (chosenNetwork(request, ssid) != Choice::Join)
     {
+      // Keep: also not a network that an earlier form chose and that was then rejected for another reason
+      forgetWifiNetworkForNextStart();
       return SaveResult::Saved;
     }
     String password = request.secret(portal::kFieldWifiPassword);

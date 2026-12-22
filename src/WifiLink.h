@@ -19,6 +19,8 @@ bool joinSavedWifi(uint32_t timeoutMs);
 // the restart, when the browser has its answer.
 void setWifiNetworkForNextStart(const char* ssid, const char* password);
 void writeWifiNetworkForNextStart();
+// Drop a choice that wasn't written yet: the next start joins the saved network.
+void forgetWifiNetworkForNextStart();
 
 // Become the setup access point: <Hostname> with AccessPointPassword (main.h), the bridge at 192.168.4.1. There,
 // every host name leads to the bridge, so phones offer the portal as soon as they have joined.

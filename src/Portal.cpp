@@ -85,8 +85,13 @@ SaveResult FormPage::save(const PortalRequest& request, char* message, size_t me
       return SaveResult::Rejected;
     }
   }
+  // Stored from the last part to the first. A part's storing can still fail (the flash is full, something
+  // can't be sealed), and the form then counts as rejected, with what was stored before it left as it is. The
+  // Setup page begins with the portal password, which can't be taken back once it is set: it comes last, when
+  // the settings and the Wi-Fi network that came with it are stored. What is stored before a failure is only
+  // what the same form stores again at the next try.
   bool restart = false;
-  for (size_t i = 0; i < partCount_; i++)
+  for (size_t i = partCount_; i-- > 0;)
   {
     if (!parts_[i]->shown())
     {
