@@ -170,6 +170,26 @@ struct StatusView {
 };
 void writeStatus(HtmlWriter& page, const StatusView& view);
 
+// A zone in the list of the Zones page: a box that is ticked while the zone is broadcast, the zone's number and
+// label, and a list to choose its sensor kind from. Its two fields are named after the zone: "zone3" is posted
+// only while the box is ticked, "kind3" always, with the number of the chosen kind. So a form that has "kind3"
+// is a form that showed zone 3.
+extern const char kFieldZonePrefix[];      // "zone"
+extern const char kFieldZoneKindPrefix[];  // "kind"
+
+// The name of a zone's field: the prefix and the zone's number.
+void zoneFieldName(char* out, size_t outSize, const char* prefix, int zone);
+
+struct ZoneRow {
+  int number;                // the zone's number, from 1
+  const char* label;         // its label on the panel; NULL or "" when it isn't known
+  bool broadcast;            // the box is ticked
+  const char* const* kinds;  // the sensor kinds' names, in the order of their numbers (from 0)
+  size_t kindCount;
+  size_t kind;               // the chosen one
+};
+void writeZoneRow(HtmlWriter& page, const ZoneRow& row);
+
 // After a save: what was saved, and that the portal is locked again. restarting: the bridge restarts to use the
 // new settings, and the page loads the portal again after a while.
 void writeSaved(HtmlWriter& page, const char* message, bool restarting);

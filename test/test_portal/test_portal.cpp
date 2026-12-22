@@ -690,6 +690,46 @@ static void test_status_page_with_two_brokers() {
   TEST_ASSERT_TRUE(contains(statusPage(view), "<dd>Not set</dd>"));
 }
 
+static void test_zone_row() {
+  static const char* const kinds[] = {"Auto", "Motion", "Door"};
+  portal::ZoneRow row = {3, "Zone <A>", true, kinds, 3, 1};
+  std::string html;
+  portal::HtmlWriter page(collect, &html);
+  portal::writeZoneRow(page, row);
+  page.flush();
+  // Listed by its number, with its label
+  TEST_ASSERT_TRUE(contains(html, "<b>Zone 3</b> Zone &lt;A&gt;</span>"));
+  TEST_ASSERT_TRUE(contains(html, "<input type=\"checkbox\" name=\"zone3\" value=\"1\" checked>"));
+  TEST_ASSERT_TRUE(contains(html, "<select name=\"kind3\" aria-label=\"Sensor kind of zone 3\">"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"0\">Auto</option>"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"1\" selected>Motion</option>"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"2\">Door</option>"));
+  TEST_ASSERT_FALSE(contains(html, "<A>"));
+  TEST_ASSERT_FALSE(contains(html, "style="));
+
+  // Switched off, and without a label yet: the number alone
+  portal::ZoneRow other = {12, "", false, kinds, 3, 0};
+  html.clear();
+  portal::writeZoneRow(page, other);
+  page.flush();
+  TEST_ASSERT_TRUE(contains(html, "<input type=\"checkbox\" name=\"zone12\" value=\"1\">"));
+  TEST_ASSERT_TRUE(contains(html, "<span><b>Zone 12</b></span>"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"0\" selected>Auto</option>"));
+  other.label = NULL;
+  html.clear();
+  portal::writeZoneRow(page, other);
+  page.flush();
+  TEST_ASSERT_TRUE(contains(html, "<span><b>Zone 12</b></span>"));
+}
+
+static void test_zone_field_names() {
+  char name[16];
+  portal::zoneFieldName(name, sizeof(name), portal::kFieldZonePrefix, 3);
+  TEST_ASSERT_EQUAL_STRING("zone3", name);
+  portal::zoneFieldName(name, sizeof(name), portal::kFieldZoneKindPrefix, 32);
+  TEST_ASSERT_EQUAL_STRING("kind32", name);
+}
+
 static void test_saved_page() {
   std::string html;
   portal::HtmlWriter page(collect, &html);
@@ -969,6 +1009,8 @@ int main() {
   RUN_TEST(test_wifi_fields_without_a_saved_network);
   RUN_TEST(test_status_page);
   RUN_TEST(test_status_page_with_two_brokers);
+  RUN_TEST(test_zone_row);
+  RUN_TEST(test_zone_field_names);
   RUN_TEST(test_saved_page);
   RUN_TEST(test_checkbox_values);
   RUN_TEST(test_looks_like_certificates);

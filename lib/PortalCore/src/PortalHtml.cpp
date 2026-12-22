@@ -40,6 +40,9 @@ button.main{background:var(--accent);border-color:var(--accent);color:var(--on-a
 .check{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.9rem}
 .check input{width:20px;min-height:20px;flex-shrink:0}
 .field>.check{margin-top:0;font-weight:600}
+.zone{display:flex;align-items:center;gap:12px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.zone .check{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}
+.zone select{width:auto;flex-shrink:0}
 .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0}
 .actions small{color:var(--muted);flex:1 1 200px}
 .note{margin:0 0 16px;padding:10px 14px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px}
@@ -95,6 +98,8 @@ const char kFieldWifiPassword[] = "wifi_password";
 const char kWifiKeep[] = "keep";
 const char kWifiOther[] = "other";
 const char kWifiSsidPrefix[] = "ssid:";
+const char kFieldZonePrefix[] = "zone";
+const char kFieldZoneKindPrefix[] = "kind";
 
 // ---- HtmlWriter
 
@@ -522,6 +527,26 @@ void writeStatus(HtmlWriter& page, const StatusView& view) {
   }
   writeFactsEnd(page);
   writeCardEnd(page);
+}
+
+void zoneFieldName(char* out, size_t outSize, const char* prefix, int zone) {
+  snprintf(out, outSize, "%s%d", prefix, zone);
+}
+
+void writeZoneRow(HtmlWriter& page, const ZoneRow& row) {
+  page.raw("<div class=\"zone\"><label class=\"check\"><input type=\"checkbox\" name=\"").raw(kFieldZonePrefix);
+  page.number(row.number).raw("\" value=\"").raw(kCheckboxOn).raw(row.broadcast ? "\" checked>" : "\">");
+  page.raw("<span><b>Zone ").number(row.number).raw("</b>");
+  if (row.label != NULL && row.label[0] != 0) {
+    page.raw(" ").text(row.label);
+  }
+  page.raw("</span></label><select name=\"").raw(kFieldZoneKindPrefix).number(row.number);
+  page.raw("\" aria-label=\"Sensor kind of zone ").number(row.number).raw("\">");
+  for (size_t i = 0; i < row.kindCount; i++) {
+    page.raw("<option value=\"").number(static_cast<long>(i)).raw(i == row.kind ? "\" selected>" : "\">");
+    page.text(row.kinds[i]).raw("</option>");
+  }
+  page.raw("</select></div>");
 }
 
 void writeSaved(HtmlWriter& page, const char* message, bool restarting) {
