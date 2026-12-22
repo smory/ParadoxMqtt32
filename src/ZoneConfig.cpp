@@ -1,74 +1,29 @@
 #include "ZoneConfig.h"
 
-#include <ArduinoJson.h>
 #include <FS.h>
 #include <SPIFFS.h>
 
-#include <ParadoxZones.h>  // paradox::zoneDeviceClass
+#include <ParadoxZones.h>
 
 #include "Log.h"
 #include "Zones.h"
 
 static const char* const kConfigFile = "/zoneconfig.json";
+// A save writes this file first and renames it, so a power cut during a save leaves the old settings or the new
+// ones, never half a file
+static const char* const kTempFile = "/zoneconfig.tmp";
 
-static bool enabled[paradox::kZoneCount];
-static uint8_t sensorKind[paradox::kZoneCount];  // zonecfg::SensorKind
-static hass::ZoneAttributeSelection attributes = {true, true, true};
-
-static bool validZone(int zone){
-  return zone >= 1 && zone <= paradox::kZoneCount;
-}
-
-static void setDefaults(){
-  for (int i = 0; i < paradox::kZoneCount; i++)
-  {
-    enabled[i] = true;
-    sensorKind[i] = (uint8_t)zonecfg::SensorKind::Auto;
-  }
-  attributes = {true, true, true};
-}
-
-// Format: {"attr":[label,zone_type,zone_type_friendly], "off":[zone, ...], "kind":[[zone, kind], ...]}. Only the
-// values that differ from the defaults are stored, so the file stays small.
-bool saveZoneConfig(){
-  JsonDocument json;
-  JsonArray attr = json["attr"].to<JsonArray>();
-  attr.add(attributes.label ? 1 : 0);
-  attr.add(attributes.zoneType ? 1 : 0);
-  attr.add(attributes.zoneTypeFriendly ? 1 : 0);
-
-  JsonArray off = json["off"].to<JsonArray>();
-  JsonArray kinds = json["kind"].to<JsonArray>();
-  for (int i = 0; i < paradox::kZoneCount; i++)
-  {
-    if (!enabled[i])
-    {
-      off.add(i + 1);
-    }
-    if (sensorKind[i] != (uint8_t)zonecfg::SensorKind::Auto)
-    {
-      JsonArray entry = kinds.add<JsonArray>();
-      entry.add(i + 1);
-      entry.add(sensorKind[i]);
-    }
-  }
-
-  File file = SPIFFS.open(kConfigFile, "w");
-  if (!file)
-  {
-    trc(F("Can't write the zone config"));
-    return false;
-  }
-  serializeJson(json, file);
-  file.close();
-  return true;
-}
+static zonecore::Settings settings = zonecore::defaultSettings();
 
 void loadZoneConfig(){
-  setDefaults();
+  settings = zonecore::defaultSettings();
+  if (!SPIFFS.exists(kConfigFile) && SPIFFS.exists(kTempFile))
+  {
+    SPIFFS.rename(kTempFile, kConfigFile);  // a save was interrupted after the old file was removed
+  }
   if (!SPIFFS.exists(kConfigFile))
   {
-    trc(F("No saved zone config"));
+    trc(F("No saved zone settings"));
     return;
   }
   File file = SPIFFS.open(kConfigFile, "r");
@@ -81,81 +36,56 @@ void loadZoneConfig(){
   file.close();
   if (error)
   {
-    trc(F("Saved zone config can't be read"));
+    trc(F("Saved zone settings can't be read"));
     return;
   }
+  settings = zonecore::settingsFromJson(json);
+  trc(F("Saved zone settings loaded"));
+}
 
-  JsonArray attr = json["attr"].as<JsonArray>();
-  if (attr.size() == 3)
+const zonecore::Settings& zoneConfig(){
+  return settings;
+}
+
+bool saveZoneConfig(const zonecore::Settings& next){
+  JsonDocument json;
+  zonecore::settingsToJson(next, json);
+
+  File file = SPIFFS.open(kTempFile, "w");
+  if (!file)
   {
-    attributes.label = attr[0].as<int>() != 0;
-    attributes.zoneType = attr[1].as<int>() != 0;
-    attributes.zoneTypeFriendly = attr[2].as<int>() != 0;
+    trc(F("Can't write the zone settings"));
+    return false;
   }
-  for (JsonVariant z : json["off"].as<JsonArray>())
+  size_t written = serializeJson(json, file);
+  file.close();
+  if (written == 0 || written != measureJson(json))
   {
-    int zone = z.as<int>();
-    if (validZone(zone))
-    {
-      enabled[zone - 1] = false;
-    }
+    trc(F("Can't write the zone settings"));
+    SPIFFS.remove(kTempFile);
+    return false;
   }
-  for (JsonArray entry : json["kind"].as<JsonArray>())
+  // From here on the new settings are the saved ones: should the rename fail, the next start picks up the
+  // temporary file.
+  SPIFFS.remove(kConfigFile);
+  if (!SPIFFS.rename(kTempFile, kConfigFile))
   {
-    int zone = entry[0].as<int>();
-    int kind = entry[1].as<int>();
-    if (validZone(zone) && kind >= 0 && kind < (int)zonecfg::SensorKind::Count)
-    {
-      sensorKind[zone - 1] = (uint8_t)kind;
-    }
+    trc(F("Can't rename the zone settings file"));
   }
-  trc(F("Saved zone config loaded"));
+  settings = next;
+  return true;
 }
 
 bool zoneBroadcastEnabled(int zone){
-  return !validZone(zone) || enabled[zone - 1];
-}
-
-zonecfg::SensorKind zoneSensorKind(int zone){
-  return validZone(zone) ? (zonecfg::SensorKind)sensorKind[zone - 1] : zonecfg::SensorKind::Auto;
-}
-
-hass::ZoneAttributeSelection zoneAttributeSelection(){
-  return attributes;
+  return zone < 1 || zone > paradox::kZoneCount || settings.broadcast[zone - 1];
 }
 
 const char* zoneDeviceClass(int zone){
-  if (!validZone(zone))
+  if (zone < 1 || zone > paradox::kZoneCount)
   {
     return NULL;
   }
-  switch ((zonecfg::SensorKind)sensorKind[zone - 1])
-  {
-    case zonecfg::SensorKind::Motion: return "motion";
-    case zonecfg::SensorKind::Door: return "door";
-    case zonecfg::SensorKind::Window: return "window";
-    case zonecfg::SensorKind::Other: return NULL;
-    case zonecfg::SensorKind::Auto:
-    default:
-      // The zone type's own class, known only once the zone definitions are read
-      return zoneDefinitionsKnown() ? paradox::zoneDeviceClass(zoneDefinitions[zone - 1].type) : NULL;
-  }
-}
-
-void setZoneBroadcastEnabled(int zone, bool value){
-  if (validZone(zone))
-  {
-    enabled[zone - 1] = value;
-  }
-}
-
-void setZoneSensorKind(int zone, zonecfg::SensorKind kind){
-  if (validZone(zone) && kind < zonecfg::SensorKind::Count)
-  {
-    sensorKind[zone - 1] = (uint8_t)kind;
-  }
-}
-
-void setZoneAttributeSelection(const hass::ZoneAttributeSelection& select){
-  attributes = select;
+  // What the zone type says is known only once the zone definitions are read
+  const char* fromZoneType = zoneDefinitionsKnown() ? paradox::zoneDeviceClass(zoneDefinitions[zone - 1].type) : NULL;
+  return zonecore::sensorDeviceClass(settings.kind[zone - 1], fromZoneType);
 }

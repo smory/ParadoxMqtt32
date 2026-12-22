@@ -45,7 +45,7 @@ static uint32_t textHash(const char* text){
 // then the broker keeps what it has, which is the label from before the bridge's restart. Without the label in
 // the selection there is nothing to wait for.
 static void publishAttributes(int zone, int partition, bool again){
-  const hass::ZoneAttributeSelection select = zoneAttributeSelection();
+  const hass::ZoneAttributeSelection& select = zoneConfig().attributes;
   const char* label = zoneLabel(zone);
   if (select.label && label[0] == 0)
   {
