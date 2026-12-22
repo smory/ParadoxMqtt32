@@ -7,6 +7,7 @@
 #include "Mqtt.h"
 #include "PanelCommands.h"
 #include "PanelLink.h"
+#include "ZoneConfig.h"
 #include "ZoneState.h"
 
 static void sendACFail(bool acfailure)
@@ -94,7 +95,8 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
   }
 
   // A zone closed (0) or opened (1): the sub-event is the zone's number
-  if (event == 0 || event == 1)
+  bool zoneEvent = event == 0 || event == 1;
+  if (zoneEvent)
   {
     handleZoneEvent(sub_event, partition, event == 1, dummy);
   }
@@ -104,7 +106,9 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
     sendArmUser(event, sub_event, partition, dummy, dtOFEvent);
   }
 
-  if (SendAllE0events)
+  // A zone that is switched off isn't broadcast here either. Only its opening and closing: what else the panel
+  // reports of it (an alarm, a tamper, a bypass) is still sent.
+  if (SendAllE0events && !(zoneEvent && !zoneBroadcastEnabled(sub_event)))
   {
     char outputMQ[320];
     JsonDocument root;
