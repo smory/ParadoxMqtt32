@@ -1,4 +1,5 @@
-// Settings that the portal shows and /config.json keeps (so far the MQTT brokers and their logins).
+// Settings that the portal shows and /config.json keeps: the MQTT brokers with their logins, and how the portal
+// itself is reached (HTTP, HTTPS).
 //
 // The settings are one table, kSettings in BridgeSettings.cpp. Every setting is in a group, and every group on a
 // page of the portal, where it is a box of fields. The pages, their fields, the checks of what is entered and
@@ -36,6 +37,9 @@ struct SettingPage {
   const char* title;  // menu entry and heading
   // Checks that the checks of the single fields can't do; NULL for none. False: message says what is wrong.
   bool (*check)(const NewSettings& next, char* message, size_t messageSize);
+  // True: the first-time setup form (on the setup access point) has the page's settings too. False for what a
+  // new board doesn't need to get onto its network and its broker: those settings keep their values there.
+  bool onSetupPage;
 };
 
 // A group of settings: a box with a heading on its page.
@@ -67,6 +71,12 @@ const SettingPage& settingPageAt(size_t index);
 
 // The setting with this name, NULL when there is none.
 const BridgeSetting* findSetting(const char* name);
+
+// The page with the settings of how the portal is reached, and the names of its two switches. The page isn't
+// one of the plain settings pages: the portal shows it together with the HTTPS certificate (see PortalPages.cpp).
+const SettingPage& accessSettingPage();
+extern const char kSettingPortalHttp[];
+extern const char kSettingPortalHttps[];
 
 // Mount SPIFFS (formatted if it can't be mounted; the zone and panel caches and the portal password use it too),
 // then give every setting its default, and the value in /config.json where the file has one. Call after

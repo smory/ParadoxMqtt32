@@ -30,8 +30,9 @@ enum class PasswordResult {
 // else meanwhile.
 PasswordResult checkPortalPassword(const char* password);
 
-// Check a password and, when it is right, unlock the portal.
-PasswordResult unlockPortal(const char* password);
+// Check a password and, when it is right, unlock the portal for the browser that sent it. encrypted: it came
+// over HTTPS; the unlock then counts for HTTPS only (see portal::Session::accepts).
+PasswordResult unlockPortal(const char* password, bool encrypted);
 
 // Set or change the password (check it with portal::checkNewPassword() before). False when it couldn't be saved.
 bool setPortalPassword(const char* password);

@@ -9,9 +9,8 @@
 #include "Portal.h"
 #include "PortalAuth.h"
 #include "PortalPages.h"
+#include "PortalServers.h"
 #include "WifiLink.h"
-
-WebServer HTTP(80);
 
 // Be the setup access point until the portal saved something (which restarts the bridge), or until nobody has
 // used the portal for a while: then restart to try the saved network again. Never returns.
@@ -20,11 +19,12 @@ static void runSetupAccessPoint(){
   bool retrySavedNetwork = wifiNetworkSaved();
   startSetupAccessPoint();
   searchWifiNetworks();
-  HTTP.begin();
+  // Over HTTP, and only over HTTP, whatever the settings say (see PortalServers.h)
+  startPortalServers();
   uint32_t openedAt = millis();
   for (;;)
   {
-    HTTP.handleClient();
+    handlePortalServers();
     portalLoop();
     bool unused = millis() - openedAt > PortalTimeoutSeconds * 1000UL && portalIdleMs() > PortalTimeoutSeconds * 1000UL;
     if (retrySavedNetwork && unused && !portalSession().unlocked(millis()))
@@ -37,7 +37,7 @@ static void runSetupAccessPoint(){
 }
 
 void setup_wifi(){
-  startPortal(HTTP);
+  startPortal();
 
   if (!wifiNetworkSaved() || !joinSavedWifi(WifiJoinTimeoutSeconds * 1000UL))
   {
@@ -60,8 +60,8 @@ void startHttpAndMdns(){
   if (WiFi.waitForConnectResult() == WL_CONNECTED) {
     Debug.printf("Starting HTTP...\n");
 
-    // All requests go to the portal (see Portal.h), attached in setup_wifi()
-    HTTP.begin();
+    // All requests go to the portal (see Portal.h)
+    startPortalServers();
 
     if (!MDNS.begin(Hostname)) {
       trc(F("Error setting up MDNS responder!"));
@@ -71,8 +71,12 @@ void startHttpAndMdns(){
     }
     trc(F("mDNS responder started"));
 
-    // Add service to MDNS-SD
-    MDNS.addService("http", "tcp", 80);
+    // Add service to MDNS-SD. The HTTP port answers either way: with the portal, or with the way to HTTPS.
+    MDNS.addService("http", "tcp", PortalHttpPort);
+    if (portalAccess().https)
+    {
+      MDNS.addService("https", "tcp", PortalHttpsPort);
+    }
 
     trc(F("Ready!\n"));
   }

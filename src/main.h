@@ -53,6 +53,10 @@
 #define PasswordHashMinRounds 5000
 #define PasswordHashMaxRounds 200000
 
+// The portal's two ways in (see PortalServers.h): HTTP and HTTPS. Which of them are on is set in the portal.
+// The ports are the ones browsers assume: the addresses the portal sends browsers to carry no port.
+#define PortalHttpPort 80
+#define PortalHttpsPort 443
 // A browser that starts an HTTPS connection has this long to finish the TLS handshake. The bridge goes on with
 // its other work while it waits for the browser; only the handshake's own arithmetic holds it up (about half a
 // second with an elliptic-curve key, more with an RSA key).
@@ -64,6 +68,16 @@
 // TLS sessions the bridge remembers, so that a browser's next connections (a page's style sheet, the next
 // page) need no full handshake again
 #define PortalTlsSessions 6
+// A certificate the bridge makes itself is valid this long. Not longer: Apple's browsers refuse server
+// certificates that are valid for more than 825 days, also ones the user trusts by hand.
+#define PortalCertificateDays 825
+// The Status page warns when the portal's certificate runs out within this many days
+#define PortalCertificateWarnDays 30
+// Longest text of an own certificate for the portal (PEM), with the certificates of the authorities that signed
+// it, and of its private key (an RSA key of 3072 bits is about 2,500 bytes). A portal form with both has to fit
+// in memory.
+#define PortalCertificateMaxLength 4096
+#define PortalKeyMaxLength 2600
 
 // MQTT connection tries while a broker can't be reached. A try blocks the bridge for seconds (the panel's bytes
 // wait in the receive buffer meanwhile), so a connection that keeps failing is tried less often. The times count

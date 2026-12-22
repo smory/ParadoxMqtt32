@@ -122,13 +122,13 @@ PasswordResult checkPortalPassword(const char* password){
   return PasswordResult::Right;
 }
 
-PasswordResult unlockPortal(const char* password){
+PasswordResult unlockPortal(const char* password, bool encrypted){
   PasswordResult result = checkPortalPassword(password);
   if (result == PasswordResult::Right)
   {
     uint8_t random[2 * portal::kTokenBytes];
     deviceCrypto().random(random, sizeof(random));
-    session.unlock(random, millis());
+    session.unlock(random, millis(), encrypted);
     portal::wipe(random, sizeof(random));
   }
   return result;

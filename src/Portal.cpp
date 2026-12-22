@@ -2,6 +2,7 @@
 
 #include <WiFi.h>
 
+#include <PortalAccess.h>
 #include <PortalHttp.h>
 #include <PortalText.h>
 
@@ -11,7 +12,11 @@
 #include "main.h"
 
 static const size_t kMaxPages = 12;
+// The session ID's cookie. Two names, because a browser doesn't let a page that came over HTTP replace a cookie
+// that is for HTTPS only: with one name, unlocking over HTTP would fail after an unlock over HTTPS. The prefix
+// of the second is one browsers know: they take such a cookie only over HTTPS and only as one for HTTPS.
 static const char kSessionCookie[] = "sid";
+static const char kSecureSessionCookie[] = "__Secure-sid";
 // Between the answer to a save and the restart, so the answer reaches the browser
 static const uint32_t kRestartDelayMs = 1500;
 // After a save with a restart, the page opens the portal again this much later
@@ -23,7 +28,12 @@ static const char kContentSecurityPolicy[] =
     "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; "
     "frame-ancestors 'none'";
 
+// The server whose request is being handled, and whether that one speaks HTTPS. The servers take turns (all
+// from the main loop), so there is one request at a time.
 static WebServer* web = NULL;
+static bool encrypted = false;
+// Where the page after a save leads, when not back to where the form came from (see portalMovesTo())
+static char movedTo[96] = "";
 static PortalPage* pages[kMaxPages];
 static size_t pageCount = 0;
 static uint32_t lastRequestAt = 0;
@@ -76,6 +86,10 @@ void FormPage::write(portal::HtmlWriter& page, const PortalRequest& request, boo
 }
 
 SaveResult FormPage::save(const PortalRequest& request, char* message, size_t messageSize){
+  if (messageSize > 0)
+  {
+    message[0] = 0;
+  }
   // Everything is checked before anything is stored, so a form is saved whole or not at all
   for (size_t i = 0; i < partCount_; i++)
   {
@@ -98,7 +112,11 @@ SaveResult FormPage::save(const PortalRequest& request, char* message, size_t me
     }
     restart = restart || result == SaveResult::SavedRestart;
   }
-  strlcpy(message, savedMessage_, messageSize);
+  // Unless a part had more to say about what it saved
+  if (message[0] == 0)
+  {
+    strlcpy(message, savedMessage_, messageSize);
+  }
   return restart ? SaveResult::SavedRestart : SaveResult::Saved;
 }
 
@@ -145,17 +163,23 @@ static void sendAsset(const char* type, const char* content){
   web->send_P(200, type, content);
 }
 
+static const char* sessionCookieName(){
+  return encrypted ? kSecureSessionCookie : kSessionCookie;
+}
+
 // The browser keeps the session ID in a cookie that scripts can't read and that isn't sent with requests coming
-// from other sites. id NULL: remove it.
+// from other sites. One set over HTTPS is also never sent over HTTP. id NULL: remove it.
 static void setSessionCookie(const char* id){
-  char cookie[96];
+  char cookie[112];
+  const char* secure = encrypted ? "; Secure" : "";
   if (id != NULL)
   {
-    snprintf(cookie, sizeof(cookie), "%s=%s; Path=/; HttpOnly; SameSite=Strict", kSessionCookie, id);
+    snprintf(cookie, sizeof(cookie), "%s=%s; Path=/; HttpOnly; SameSite=Strict%s", sessionCookieName(), id, secure);
   }
   else
   {
-    snprintf(cookie, sizeof(cookie), "%s=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict", kSessionCookie);
+    snprintf(cookie, sizeof(cookie), "%s=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict%s", sessionCookieName(),
+             secure);
   }
   web->sendHeader("Set-Cookie", cookie);
 }
@@ -222,13 +246,15 @@ static void sendPage(PortalPage& page, const PortalRequest& request, const char*
 }
 
 static void sendSaved(const char* message, bool restarting){
+  const char* reopenUrl = movedTo[0] != 0 ? movedTo : NULL;
   portal::Frame frame = lockedFrame("Saved");
   frame.reloadSeconds = restarting ? kReloadSeconds : 0;
+  frame.reloadUrl = reopenUrl;
   setSessionCookie(NULL);
   beginPage(200);
   portal::HtmlWriter html(sendPiece, NULL);
   portal::writePageBegin(html, frame);
-  portal::writeSaved(html, message, restarting);
+  portal::writeSaved(html, message, restarting, reopenUrl);
   portal::writePageEnd(html, frame);
   endPage(html);
 }
@@ -250,16 +276,16 @@ static bool addressedToBridge(){
 
 // To the portal at the address the request came in on.
 static void redirectToBridge(){
-  String location = "http://" + web->client().localIP().toString() + "/";
+  String location = String(encrypted ? "https://" : "http://") + web->client().localIP().toString() + "/";
   redirect(location.c_str());
 }
 
-// True when the browser holds the session of the unlocked portal.
+// True when the browser holds the session of the unlocked portal, unlocked the way this request came.
 static bool unlockedForBrowser(){
   char id[portal::kTokenLength + 1];
   String cookies = web->header("Cookie");
-  return portal::cookieValue(cookies.c_str(), kSessionCookie, id, sizeof(id)) &&
-         portalSession().accepts(id, millis());
+  return portal::cookieValue(cookies.c_str(), sessionCookieName(), id, sizeof(id)) &&
+         portalSession().accepts(id, millis(), encrypted);
 }
 
 // Where an unlocked browser starts
@@ -292,7 +318,7 @@ static void handleLogin(bool posted){
     return;
   }
   String password = web->arg(portal::kFieldPassword);
-  PasswordResult result = unlockPortal(password.c_str());
+  PasswordResult result = unlockPortal(password.c_str(), encrypted);
   wipeSecret(password);
   if (result == PasswordResult::Right)
   {
@@ -305,6 +331,7 @@ static void handleLogin(bool posted){
 
 static void handleSave(PortalPage& page, const PortalRequest& request){
   char message[160] = "";
+  movedTo[0] = 0;
   SaveResult result = page.save(request, message, sizeof(message));
   if (result == SaveResult::Rejected)
   {
@@ -397,7 +424,7 @@ static void handleRequest(){
     return;
   }
 
-  PortalRequest request(*web);
+  PortalRequest request(*web, encrypted);
   if (posted)
   {
     handleSave(*page, request);
@@ -408,12 +435,45 @@ static void handleRequest(){
   }
 }
 
-void portalBegin(WebServer& server){
+void portalBegin(WebServer& server, bool isEncrypted){
   static const char* headers[] = {"Cookie"};
-  web = &server;
   server.collectHeaders(headers, 1);
-  server.onNotFound(handleRequest);
+  server.onNotFound([&server, isEncrypted]() {
+    web = &server;
+    encrypted = isEncrypted;
+    handleRequest();
+  });
   lastRequestAt = millis();
+}
+
+// A request over HTTP while only HTTPS is on: to the same page over HTTPS, at the name the browser used when
+// that is one of the bridge's, else at the bridge's address. Nothing of the portal is answered here.
+static void sendOnToHttps(){
+  char location[128];
+  String host = addressedToBridge() ? web->hostHeader() : web->client().localIP().toString();
+  // A path too long for the answer: to the portal's first page
+  if (!portal::portalLocation(true, host.c_str(), web->uri().c_str(), location, sizeof(location)) &&
+      !portal::portalLocation(true, host.c_str(), "/", location, sizeof(location)))
+  {
+    web->send(404, "text/plain", "");
+    return;
+  }
+  redirect(location);
+}
+
+void portalSendOnToHttps(WebServer& server){
+  server.onNotFound([&server]() {
+    web = &server;
+    encrypted = false;
+    sendOnToHttps();
+  });
+}
+
+void portalMovesTo(bool toEncrypted){
+  if (web == NULL || !portal::portalLocation(toEncrypted, web->hostHeader().c_str(), "/", movedTo, sizeof(movedTo)))
+  {
+    movedTo[0] = 0;
+  }
 }
 
 void portalLoop(){

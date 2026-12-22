@@ -4,11 +4,13 @@
 #include <SPIFFS.h>
 
 #include <MqttLogin.h>
+#include <PortalAccess.h>
 #include <SealedText.h>
 
 #include "DeviceCrypto.h"
 #include "Log.h"
 #include "Mqtt.h"
+#include "PortalServers.h"
 
 static const char* const kConfigFile = "/config.json";
 // A save writes this file first and renames it, so a power cut during a save leaves the old settings or the new
@@ -34,6 +36,9 @@ static const char kTlsUser[] = "mqtt_tls_user";
 static const char kTlsPassword[] = "mqtt_tls_password";
 static const char kTlsCertificates[] = "mqtt_tls_cert";
 static const char kTlsName[] = "mqtt_tls_name";
+// (The portal's script knows "portal_https" too: see kScript in lib/PortalCore/PortalHtml.cpp)
+const char kSettingPortalHttp[] = "portal_http";
+const char kSettingPortalHttps[] = "portal_https";
 
 // Where the logins would go, with the settings as they are now.
 static mqttcore::LoginRoutes savedRoutes(){
@@ -84,7 +89,25 @@ static bool checkMqttPage(const NewSettings& next, char* message, size_t message
   return true;
 }
 
-static const SettingPage kMqttPage = {"/mqtt", "MQTT", checkMqttPage};
+static const SettingPage kMqttPage = {"/mqtt", "MQTT", checkMqttPage, true};
+
+// Never both off: the portal is the only way to switch one on again. (Whether HTTPS has a certificate to run
+// with, and whether the form came over HTTPS, is checked where both are known: see PortalPages.cpp.)
+static bool checkAccessPage(const NewSettings& next, char* message, size_t messageSize){
+  portal::AccessForm form = {
+    portal::checkboxOn(next.value(kSettingPortalHttp)), portal::checkboxOn(next.value(kSettingPortalHttps)), true, true,
+  };
+  portal::AccessProblem problem = portal::checkAccess(form);
+  if (problem != portal::AccessProblem::None)
+  {
+    strlcpy(message, portal::accessProblemText(problem), messageSize);
+    return false;
+  }
+  return true;
+}
+
+// Not on the first-time setup form: a new board has no certificate yet, and is set up over HTTP
+static const SettingPage kAccessPage = {"/settings", "Settings", checkAccessPage, false};
 
 static const SettingGroup kPlain = {
   &kMqttPage, "Unencrypted connection",
@@ -97,8 +120,13 @@ static const SettingGroup kTls = {
   "certificate is genuine and made for this server.",
 };
 
-static const SettingPage* const kPages[] = {&kMqttPage};
-static const SettingGroup* const kGroups[] = {&kPlain, &kTls};
+static const SettingGroup kAccess = {
+  &kAccessPage, "Portal access",
+  "How a browser reaches this portal. One of the two always stays on.",
+};
+
+static const SettingPage* const kPages[] = {&kMqttPage, &kAccessPage};
+static const SettingGroup* const kGroups[] = {&kPlain, &kTls, &kAccess};
 
 // Longest value a buffer holds
 #define MAX_LENGTH(buffer) (sizeof(buffer) - 1)
@@ -169,6 +197,19 @@ static const BridgeSetting kSettings[] = {
     "while the server above is an IP address.",
     FieldType::Text, false, MAX_LENGTH(mqttTlsName), 0, 0},
    "", mqttTlsName, kNotSealed, NULL},
+
+  {&kAccess,
+   {kSettingPortalHttp, "HTTP (unencrypted)",
+    "The portal at http://" Hostname ".local. What is typed and shown here can be read on the network, the "
+    "portal password included. It can be switched off from the portal opened over HTTPS.",
+    FieldType::Checkbox, false, MAX_LENGTH(portalHttpOn), 0, 0},
+   portal::kCheckboxOn, portalHttpOn, kNotSealed, NULL},
+  {&kAccess,
+   {kSettingPortalHttps, "HTTPS (encrypted)",
+    "The portal at https://" Hostname ".local. Needs a certificate: see below. With HTTP switched off, an "
+    "http:// address still leads on to the https:// one.",
+    FieldType::Checkbox, false, MAX_LENGTH(portalHttpsOn), 0, 0},
+   portal::kCheckboxOff, portalHttpsOn, kNotSealed, NULL},
 };
 
 // The stored form of the longest sealed setting, with its terminating zero
@@ -200,6 +241,10 @@ size_t settingPageCount(){
 
 const SettingPage& settingPageAt(size_t index){
   return *kPages[index];
+}
+
+const SettingPage& accessSettingPage(){
+  return kAccessPage;
 }
 
 const BridgeSetting* findSetting(const char* name){

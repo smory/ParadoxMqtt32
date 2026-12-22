@@ -14,9 +14,11 @@
 //   BrokerCertificate  the certificates the encrypted broker's is checked against
 //   BridgeSettings settings the portal shows and /config.json keeps (MQTT brokers; logins sealed)
 //   Portal         the web portal: lock, pages and forms (PortalPages: its own pages; PortalAuth: its password)
+//   PortalServers  the web servers the portal answers on: HTTP, HTTPS or both (SecureWebServer, TlsSession: HTTPS)
+//   PortalCertificate  the certificate and key for HTTPS (TlsIdentity: reading, checking and making them)
 //   DeviceCrypto   keys bound to this board, for what is kept secret on the flash
 //   WifiLink       saved Wi-Fi network, setup access point, search for networks
-//   NetworkSetup   start-up of Wi-Fi and MQTT, HTTP/mDNS, OTA
+//   NetworkSetup   start-up of Wi-Fi and MQTT, the portal's web servers, mDNS, OTA
 //   lib/ParadoxProtocol  frame layouts and parsing (unit tested: pio test -e native)
 //   lib/PortalCore       the portal's logic and HTML, without Arduino (unit tested too)
 //   lib/MqttCore         the logic of the broker connections, without Arduino (unit tested too)
@@ -40,6 +42,8 @@
 #include "PanelLink.h"
 #include "Portal.h"
 #include "PortalAuth.h"
+#include "PortalCertificate.h"
+#include "PortalServers.h"
 #include "ZoneConfig.h"
 #include "ZoneState.h"
 #include "Zones.h"
@@ -106,6 +110,7 @@ void setup() {
   deviceCryptoBegin();
   trc(F("Loading settings"));
   loadSettings();
+  loadPortalCertificate();
   loadZoneDefinitions();
   loadZoneConfig();
   loadZoneLabels();
@@ -145,6 +150,11 @@ void setup() {
   {
     sendMQTT(root_topicStatus, "{\"status\":\"A saved MQTT login can't be read on this board\"}", false);
   }
+  if (portalAccess().fallback == portal::AccessFallback::HttpsNotReady)
+  {
+    // HTTPS is the only way in that is switched on, and it can't run: HTTP is open so the portal can be reached
+    sendMQTT(root_topicStatus, "{\"status\":\"Portal HTTPS can't start, HTTP is on instead\"}", false);
+  }
 
   // On the network, with OTA updates running: keep this firmware (see verifyRollbackLater)
   esp_ota_mark_app_valid_cancel_rollback();
@@ -172,7 +182,7 @@ void loop() {
     ArduinoOTA.handle();
   }
 
-  HTTP.handleClient();
+  handlePortalServers();
   portalLoop();
   handleMqttKeepAlive();
   runPendingCommands();

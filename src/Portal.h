@@ -1,12 +1,14 @@
 // The web portal: the bridge's settings in a browser, at http://<Hostname>.local or the bridge's address, and at
-// http://192.168.4.1 on the setup access point (see NetworkSetup.h). The same portal in both places.
+// http://192.168.4.1 on the setup access point (see NetworkSetup.h). The same portal in both places, and the
+// same over HTTP and over HTTPS (https://...; which of the two are on is a setting, see PortalServers.h).
 //
 // The portal is locked. The portal password unlocks it for one browser, until nothing is asked of it for
 // PortalUnlockSeconds, until something is saved, or until Lock is chosen (see PortalAuth.h).
 //
 // Every request goes through one function, which lets nothing through to a page unless
 //   - it is addressed to the bridge itself (see portal::hostMatches),
-//   - the browser holds the session of an unlocked portal, and
+//   - the browser holds the session of an unlocked portal, unlocked the same way the request comes (over HTTP
+//     or over HTTPS, see portal::Session::accepts), and
 //   - a posted form carries the session's form token.
 // So a page added here needs no checks of its own, and can't forget one.
 //
@@ -42,7 +44,7 @@
 // A request that the portal let through to a page.
 class PortalRequest {
  public:
-  explicit PortalRequest(WebServer& server) : server_(server) {}
+  PortalRequest(WebServer& server, bool encrypted) : server_(server), encrypted_(encrypted) {}
 
   // A field of the posted form or of the address (?name=value).
   bool has(const char* name) const;
@@ -51,6 +53,9 @@ class PortalRequest {
   // Its value as it was sent, for passwords. Clear it after use: wipeSecret().
   String secret(const char* name) const;
 
+  // True when the request came over HTTPS. Over HTTP, what the browser sends and gets can be read on the network.
+  bool encrypted() const { return encrypted_; }
+
   // For forms the page writes itself: writeFormBegin() needs it.
   const char* formToken() const;
   // For what the functions above don't cover, such as uploads.
@@ -58,6 +63,7 @@ class PortalRequest {
 
  private:
   WebServer& server_;
+  bool encrypted_;
 };
 
 // Clear a String that held a password. (The web server's own copy of the request stays in memory until the next
@@ -99,7 +105,8 @@ class FormPart {
   virtual void write(portal::HtmlWriter& page, const PortalRequest& request, bool showPosted) = 0;
   // Check the posted values without storing anything. False: message says what is wrong.
   virtual bool check(const PortalRequest& request, char* message, size_t messageSize) = 0;
-  // Store the posted values, which passed check(). Rejected (with a message) only when storing fails.
+  // Store the posted values, which passed check(). Rejected (with a message) only when storing fails. A part
+  // that has more to say about what it saved than the page's own sentence leaves that in message.
   virtual SaveResult apply(const PortalRequest& request, char* message, size_t messageSize) = 0;
 };
 
@@ -129,8 +136,18 @@ class FormPage : public PortalPage {
 // are too many pages.
 bool addPortalPage(PortalPage* page);
 
-// Attach the portal to the web server (before the server starts). All of the server's requests go to the portal.
-void portalBegin(WebServer& server);
+// Attach the portal to a web server (before the server starts). All of the server's requests go to the portal.
+// encrypted: the server speaks HTTPS. The portal can be on several servers.
+void portalBegin(WebServer& server, bool encrypted);
+
+// Make a web server (HTTP) do nothing but send browsers on to the portal's HTTPS address: for the HTTP port
+// while only HTTPS is switched on.
+void portalSendOnToHttps(WebServer& server);
+
+// Call from a page's save when, with what is saved, the portal no longer answers the way the request came (a
+// form over HTTPS that switches HTTPS off, for example). The page shown after the save then leads to the
+// portal's other address. encrypted: that one is HTTPS.
+void portalMovesTo(bool encrypted);
 
 // Call often: restarts the bridge a moment after a save that needs it, once the answer is sent.
 void portalLoop();

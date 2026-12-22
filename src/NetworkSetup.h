@@ -1,4 +1,4 @@
-// Network start-up: Wi-Fi and MQTT, then HTTP/mDNS and OTA updates.
+// Network start-up: Wi-Fi and MQTT, then the portal's web servers, mDNS and OTA updates.
 //
 // The bridge joins the Wi-Fi network it has saved. When it has none, or can't join it within
 // WifiJoinTimeoutSeconds, it becomes the setup access point instead: <Hostname> with AccessPointPassword (main.h),
@@ -7,17 +7,13 @@
 #ifndef NETWORK_SETUP_H
 #define NETWORK_SETUP_H
 
-#include <WebServer.h>
-
 #include "main.h"
 
-extern WebServer HTTP;
-
 // Start the portal, join Wi-Fi (or become the setup access point, see above) and try to connect to MQTT
-// (call deviceCryptoBegin(), loadSettings() and mqttBegin() before).
+// (call deviceCryptoBegin(), loadSettings(), loadPortalCertificate() and mqttBegin() before).
 void setup_wifi();
 
-// HTTP server (the portal) and mDNS (<Hostname>.local).
+// The portal's web servers (HTTP, HTTPS or both: see PortalServers.h) and mDNS (<Hostname>.local).
 void startHttpAndMdns();
 
 // Over-the-air updates (handled in loop() while OTAUpdate is on).
