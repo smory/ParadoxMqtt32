@@ -424,22 +424,26 @@ authenticator app (see "The Users page"). Its `password`, if it has one, isn't r
 {"user":"anna","otp":"123456","Command":"arm","Subcommand":"0"}
 ```
 
-| Command | Subcommand | What it does |
-|---|---|---|
-| `arm` | partition (0-1) | Arm away |
-| `stay` | partition | Arm stay |
-| `sleep` | partition | Arm sleep |
-| `disarm` | partition | Disarm |
-| `bypass` | zone number - 1 (0-31) | Toggle the bypass of a zone |
-| `PGM_ON`, `PGM_OFF` | PGM output (0-31) | Switch a PGM output |
-| `panelstatus` | `0` | Troubles, voltages and open zones (status/PanelStatus0, status/ZoneStatus) |
-| `panelstatus` | `1` | Arm and alarm flags of both partitions (status/N/PanelStatus1) and the arm state |
-| `armstate` | | Publish the current arm state again (nothing while the bridge doesn't know it yet: `panelstatus` 1 reads it) |
-| `setdate` | | Set the panel clock from NTP (time zone `TZ_INFO`), at the next full minute (see below) |
-| `readzones` | | Read the zone definitions again (Home Assistant discovery) |
+| Command | Subcommand | What it does | A user needs |
+|---|---|---|---|
+| `arm` | partition (0-1) | Arm away | Arm |
+| `stay` | partition | Arm stay | Arm stay |
+| `sleep` | partition | Arm sleep | Arm sleep |
+| `disarm` | partition | Disarm | Disarm |
+| `bypass` | zone number - 1 (0-31) | Toggle the bypass of a zone | Bypass zones |
+| `PGM_ON`, `PGM_OFF` | PGM output (0-31) | Switch a PGM output | Switch outputs (PGM) |
+| `panelstatus` | `0` | Troubles, voltages and open zones (status/PanelStatus0, status/ZoneStatus) | Read the status |
+| `panelstatus` | `1` | Arm and alarm flags of both partitions (status/N/PanelStatus1) and the arm state | Read the status |
+| `armstate` | | Publish the current arm state again (nothing while the bridge doesn't know it yet: `panelstatus` 1 reads it) | Read the status |
+| `setdate` | | Set the panel clock from NTP (time zone `TZ_INFO`), at the next full minute (see below) | Set the panel clock |
+| `readzones` | | Read the zone definitions again (Home Assistant discovery) | Read the status |
 
 A missing `Subcommand` is 0. HomeKit's `SecuritySystemTargetState` (0 stay, 1 away, 2 night, 3 disarm) can replace
-`Command`.
+`Command`, and needs the same as `stay`, `arm`, `sleep` and `disarm`.
+
+The last column counts for a command with `user` and `otp`: it is the box on the Users page that the user needs
+ticked, and without it the command isn't run (`not allowed for this user`). For a command with a panel code it
+doesn't count. In both cases the panel has the last word: it runs only what it allows that user code.
 
 The panel's clock takes hours and minutes only, and a set time starts its minute at 0 seconds. So `setdate` waits for
 the next full minute (at most 60 s; the status topic says how long), and the panel clock ends up exact to about a
