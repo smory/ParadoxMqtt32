@@ -1,6 +1,5 @@
 #include "CommandHandler.h"
 
-#include <esp_wifi.h>
 #include <sys/time.h>
 
 #include "ArmState.h"
@@ -123,27 +122,17 @@ static void handleSetting(String progEvent){
     OTAUpdate = 0;
     Debug.println("OTA update is OFF");
   }
-  else if (progEvent == "ota=1")
+  else if (progEvent == "ota=1" || progEvent == "resetwifi=1")
   {
-    OTAUpdate = 1;
-    Debug.println("OTA update is ON");
-  }
-  else if (progEvent == "resetwifi=1")
-  {
-    Debug.println("Resetting WIFI Settings");
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT(); //load the flash-saved configs
-    esp_wifi_init(&cfg); //initiate and allocate wifi resources (does not matter if connection fails)
-    delay(2000); //wait a bit
-    if (esp_wifi_restore() != ESP_OK)
-    {
-      Debug.println("WiFi is not initialized by esp_wifi_init ");
-    }
-    else
-    {
-      Debug.println("WiFi Configurations Cleared!");
-    }
-    delay(1000);
-    ESP.restart();
+    // These two were settings once. They carry no code, so whoever can write the in topic could undo an OTA
+    // block with the one, and with the other take the bridge off its network until someone sets it up on
+    // site. Blocking updates (ota=0) stays: it opens nothing.
+    trc(F("A setting that isn't taken over MQTT"));
+    sendMQTT(root_topicStatus,
+             progEvent == "ota=1"
+                 ? "{\"status\":\"ota=1 isn't taken over MQTT: a restart of the bridge allows updates again\"}"
+                 : "{\"status\":\"resetwifi=1 isn't taken over MQTT: change the network on the portal's Wi-Fi page\"}",
+             false);
   }
   else if (progEvent == "sendeventdescriptions=1")
   {

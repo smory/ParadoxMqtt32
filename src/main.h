@@ -171,7 +171,7 @@ const bool UseHassDiscovery = 1;
 #define InMessageMaxLength 256
 
 // Settings that commands on the in topic can change at runtime (defined in main.cpp):
-// trace=1/0 (trace output on the USB serial port, default off), ota=1/0 (default on), and
+// trace=1/0 (trace output on the USB serial port, default off), ota=0 (no OTA updates until the next restart), and
 // sendeventdescriptions=1/0 (event descriptions in the out messages, default on; they can slow down
 // busy systems).
 extern bool TRACE;
