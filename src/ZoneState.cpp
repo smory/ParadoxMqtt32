@@ -140,11 +140,15 @@ void handleZoneEvent(int zone, int partition, bool open, const String& eventLabe
   char topic[96];
   if (Hassio)
   {
-    hassZoneTopic(topic, sizeof(topic), partition, zone, "");
+    // Under the partition of the zone's definition: there publishDiscovery() announces the zone and
+    // publishZoneTopics() keeps it. The event's partition needn't be that one (a zone that belongs to both
+    // partitions has one topic); it counts only for a zone the definitions don't tell about.
+    int topicPartition = zoneInUse(zone) ? zoneTopicPartition(zone) : partition;
+    hassZoneTopic(topic, sizeof(topic), topicPartition, zone, "");
     sendMQTT(topic, open ? "ON" : "OFF", true);
     if (validZone(zone))
     {
-      publishAttributes(zone, partition, false);
+      publishAttributes(zone, topicPartition, false);
     }
   }
   if (HomeKit)
@@ -170,8 +174,8 @@ void publishZoneTopics(){
   char attributesTopic[96];
   for (int zone = 1; zone <= paradox::kZoneCount; zone++)
   {
-    // The partition of the zone's events, as far as the definitions tell: the same topics as handleZoneEvent()
-    // publishes to and publishDiscovery() announces
+    // The partition of the zone's definition: the same topics as handleZoneEvent() publishes to and
+    // publishDiscovery() announces
     int partition = zoneTopicPartition(zone);
     hassZoneTopic(stateTopic, sizeof(stateTopic), partition, zone, "");
     hassZoneTopic(attributesTopic, sizeof(attributesTopic), partition, zone, "/attributes");

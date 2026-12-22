@@ -108,7 +108,8 @@ extern const char kFieldPasswordCurrent[];
 
 struct LoginView {
   PasswordState password;
-  bool cryptoWorks;        // false: the board's crypto self-test failed, no password can be checked
+  bool cryptoWorks;        // false: the board's crypto isn't available at this start (its self-test failed, or
+                           // the board's secret couldn't be read): no password can be checked
   bool wrongPassword;      // the password just tried was wrong
   uint32_t waitSeconds;    // too many wrong passwords: time until the next try, 0 for none
   uint32_t unlockMinutes;  // how long the portal stays unlocked without use

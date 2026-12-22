@@ -550,6 +550,13 @@ static void test_login_page_without_a_form() {
   html = loginPage({portal::PasswordState::NotSet, false, false, 0, 5});
   TEST_ASSERT_TRUE(contains(html, "self-test failed"));
   TEST_ASSERT_FALSE(contains(html, "<form"));
+
+  // Without the board's crypto no saved password can be read. That says nothing about the password: the advice
+  // is to restart, not to erase the flash
+  html = loginPage({portal::PasswordState::Unreadable, false, false, 0, 5});
+  TEST_ASSERT_TRUE(contains(html, "Restart the bridge"));
+  TEST_ASSERT_FALSE(contains(html, "erase"));
+  TEST_ASSERT_FALSE(contains(html, "<form"));
 }
 
 static void test_new_password_fields() {

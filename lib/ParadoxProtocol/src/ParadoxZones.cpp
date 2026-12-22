@@ -56,6 +56,10 @@ void parseZoneDefinitions(const uint8_t* data, ZoneDefinition out[kZoneCount]) {
   }
 }
 
+int zonePartitionIndex(uint8_t assignment) {
+  return assignment == kZonePartition2 ? 1 : 0;
+}
+
 const char* zoneDeviceClass(uint8_t type) {
   switch (type) {
     case kZoneInstantFire:
