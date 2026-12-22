@@ -110,7 +110,9 @@ Check changes by running the tests, building both envs and testing on the device
 - The portal is never without a way in. Which servers run is decided in one place, `portal::resolveAccess()`
   (`lib/PortalCore/PortalAccess.h`), from the two switches, whether HTTPS can run, and the setup access point;
   what a form may save, in `portal::checkAccess()`: never both off, and HTTP off only from a form that came over
-  HTTPS (so HTTPS has worked before it is the only way in). Anything new that can switch a server off, or keep
+  HTTPS and leaves the certificate as it is (so HTTPS has worked, with that certificate, before it is the only
+  way in). A new certificate comes into use with HTTP on: the Settings form saves the switches before the
+  certificate, so that holds also when half of a save fails. Anything new that can switch a server off, or keep
   HTTPS from starting, goes through them. On the setup access point the portal is on HTTP only (phones open the
   setup page that way), and the Settings page is there too: that is the way back from an HTTPS that stopped
   working, so don't hide it there. An own certificate is taken only when a TLS server may use it

@@ -92,10 +92,12 @@ static bool checkMqttPage(const NewSettings& next, char* message, size_t message
 static const SettingPage kMqttPage = {"/mqtt", "MQTT", checkMqttPage, true};
 
 // Never both off: the portal is the only way to switch one on again. (Whether HTTPS has a certificate to run
-// with, and whether the form came over HTTPS, is checked where both are known: see PortalPages.cpp.)
+// with, whether the form came over HTTPS and whether it changes the certificate is checked where that is known:
+// see PortalPages.cpp.)
 static bool checkAccessPage(const NewSettings& next, char* message, size_t messageSize){
   portal::AccessForm form = {
     portal::checkboxOn(next.value(kSettingPortalHttp)), portal::checkboxOn(next.value(kSettingPortalHttps)), true, true,
+    false,
   };
   portal::AccessProblem problem = portal::checkAccess(form);
   if (problem != portal::AccessProblem::None)

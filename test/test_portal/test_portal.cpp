@@ -924,8 +924,9 @@ static void test_access_never_leaves_the_portal_without_a_way_in() {
   }
 }
 
-static portal::AccessProblem accessProblem(bool httpOn, bool httpsOn, bool certificate, bool overHttps) {
-  portal::AccessForm form = {httpOn, httpsOn, certificate, overHttps};
+static portal::AccessProblem accessProblem(bool httpOn, bool httpsOn, bool certificate, bool overHttps,
+                                           bool newCertificate = false) {
+  portal::AccessForm form = {httpOn, httpsOn, certificate, overHttps, newCertificate};
   return portal::checkAccess(form);
 }
 
@@ -945,10 +946,23 @@ static void test_access_settings_check() {
   TEST_ASSERT_TRUE(AccessProblem::HttpOffNeedsHttps == accessProblem(false, true, true, false));
   TEST_ASSERT_TRUE(AccessProblem::None == accessProblem(false, true, true, true));
 
+  // ...and that leaves the certificate alone: the form came over the old one, which says nothing about a new one
+  TEST_ASSERT_TRUE(AccessProblem::NewCertificateNeedsHttp == accessProblem(false, true, true, true, true));
+  // Over HTTP it is the same answer as without a new certificate
+  TEST_ASSERT_TRUE(AccessProblem::HttpOffNeedsHttps == accessProblem(false, true, true, false, true));
+  // With HTTP on, a new certificate comes with any form
+  TEST_ASSERT_TRUE(AccessProblem::None == accessProblem(true, true, true, true, true));
+  TEST_ASSERT_TRUE(AccessProblem::None == accessProblem(true, true, true, false, true));
+  TEST_ASSERT_TRUE(AccessProblem::None == accessProblem(true, false, true, true, true));
+  // A form never makes HTTPS the only way in together with a new certificate, however it came
+  for (int bits = 0; bits < 8; bits++) {
+    TEST_ASSERT_TRUE(AccessProblem::None != accessProblem(false, bits & 1, bits & 2, bits & 4, true));
+  }
+
   TEST_ASSERT_NULL(portal::accessProblemText(AccessProblem::None));
   // The sentences fit the portal's message
   const AccessProblem problems[] = {AccessProblem::NothingOn, AccessProblem::HttpsNeedsCertificate,
-                                    AccessProblem::HttpOffNeedsHttps};
+                                    AccessProblem::HttpOffNeedsHttps, AccessProblem::NewCertificateNeedsHttp};
   for (AccessProblem problem : problems) {
     TEST_ASSERT_NOT_NULL(portal::accessProblemText(problem));
     TEST_ASSERT_TRUE(strlen(portal::accessProblemText(problem)) < 160);

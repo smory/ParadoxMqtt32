@@ -154,6 +154,11 @@ To get to HTTPS only, switch HTTPS on first (HTTP stays on), open the portal at 
 switch HTTP off there. The page takes "HTTP off" only from a form that came over HTTPS: that shows that HTTPS
 works, on this board and in your browser, before it is the only way in.
 
+The same goes for a new certificate, made by the bridge or your own: the page takes it only together with "HTTP
+on", also while HTTPS is the only way in, because no browser has got through with the new one yet. So to change
+the certificate of a bridge that is on HTTPS only, switch HTTP on in the same form, open the portal over HTTPS
+after the restart (now with the new certificate), and switch HTTP off there again.
+
 Three more things keep the bridge from locking you out:
 
 - If HTTPS is the only one switched on but can't run (no certificate that this board can read, or the port

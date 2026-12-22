@@ -49,6 +49,10 @@ AccessProblem checkAccess(const AccessForm& form) {
   if (!form.httpOn && !form.overHttps) {
     return AccessProblem::HttpOffNeedsHttps;
   }
+  // ...and with the certificate it will show: the way this form came says nothing about a new one
+  if (!form.httpOn && form.newCertificate) {
+    return AccessProblem::NewCertificateNeedsHttp;
+  }
   return AccessProblem::None;
 }
 
@@ -61,6 +65,9 @@ const char* accessProblemText(AccessProblem problem) {
     case AccessProblem::HttpOffNeedsHttps:
       return "Leave HTTP on for now. Switch it off from the portal opened at its https:// address: that shows "
              "that HTTPS works before it is the only way in.";
+    case AccessProblem::NewCertificateNeedsHttp:
+      return "Leave HTTP on while the certificate changes. Switch it off from the portal opened over HTTPS with "
+             "the new certificate: that shows that it works.";
     case AccessProblem::None:
       break;
   }

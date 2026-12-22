@@ -903,8 +903,10 @@ class AccessPart : public FormPart {
       strlcpy(message, "Choose from the list which certificate to use.", messageSize);
       return false;
     }
-    // Will the bridge have a certificate it can run HTTPS with, once this is saved?
+    // Will the bridge have a certificate it can run HTTPS with, once this is saved? And is it a new one, which
+    // no browser has got through with yet?
     bool certificateAfterSave = false;
+    bool newCertificate = false;
     switch (choice)
     {
       case portal::CertificateChoice::None:
@@ -918,6 +920,7 @@ class AccessPart : public FormPart {
           return false;
         }
         certificateAfterSave = true;
+        newCertificate = true;
         break;
       case portal::CertificateChoice::Own:
       {
@@ -931,11 +934,13 @@ class AccessPart : public FormPart {
           return false;
         }
         certificateAfterSave = true;
+        newCertificate = true;
         break;
       }
     }
     portal::AccessForm form = {
       request.has(kSettingPortalHttp), request.has(kSettingPortalHttps), certificateAfterSave, request.encrypted(),
+      newCertificate,
     };
     portal::AccessProblem problem = portal::checkAccess(form);
     if (problem == portal::AccessProblem::HttpsNeedsCertificate && portalCertificate().saved)
@@ -955,44 +960,39 @@ class AccessPart : public FormPart {
   SaveResult apply(const PortalRequest& request, char* message, size_t messageSize) override {
     portal::CertificateChoice choice = portal::CertificateChoice::Keep;
     postedChoice(request, &choice);
-    // The certificate first: should the switches fail to save after it, HTTPS just stays as it was
-    if (choice == portal::CertificateChoice::Make && !makeAndSaveCertificate())
+    // The switches first. A form with a new certificate has HTTP on (see portal::checkAccess()): once that is
+    // saved, the new certificate can't become the only way in, whatever happens to the rest of this save.
+    SaveResult result = settings_.apply(request, message, messageSize);
+    if (result == SaveResult::Rejected)
     {
-      strlcpy(message, "The bridge couldn't make or save the certificate.", messageSize);
-      return SaveResult::Rejected;
+      return result;  // nothing is changed
     }
-    if (choice == portal::CertificateChoice::Own)
+    bool certificateSaved = true;
+    if (choice == portal::CertificateChoice::Make)
+    {
+      certificateSaved = makeAndSaveCertificate();
+    }
+    else if (choice == portal::CertificateChoice::Own)
     {
       String certificate;
       String key;
-      bool saved = postedOwnCertificate(request, certificate, key, message, messageSize) &&
-                   saveOwnCertificate(certificate.c_str(), key.c_str());
+      certificateSaved = postedOwnCertificate(request, certificate, key, message, messageSize) &&
+                         saveOwnCertificate(certificate.c_str(), key.c_str());
       wipeSecret(key);
-      if (!saved)
-      {
-        strlcpy(message, "The certificate couldn't be saved.", messageSize);
-        return SaveResult::Rejected;
-      }
     }
-    SaveResult result = settings_.apply(request, message, messageSize);
-    if (result == SaveResult::Rejected && choice != portal::CertificateChoice::Keep &&
-        choice != portal::CertificateChoice::None)
+    if (!certificateSaved)
     {
-      // The new certificate is saved, and the one before is gone. Restart with it, so that what the bridge
-      // uses and what this page shows is what is saved.
-      strlcpy(message, "The new certificate is saved, but the two switches couldn't be: they are as they were.",
-              messageSize);
-      return SaveResult::SavedRestart;
+      // The switches are saved, and the certificate is the one from before. Restart all the same, so that what
+      // the bridge uses and what this page shows is what is saved.
+      strlcpy(message, "The two switches are saved, but the new certificate couldn't be: the certificate is as it "
+                       "was.", messageSize);
     }
-    if (result != SaveResult::Rejected)
+    // When the way this form came is switched off with it: lead the browser to the way that stays
+    bool http = request.has(kSettingPortalHttp);
+    bool https = request.has(kSettingPortalHttps);
+    if (request.encrypted() ? !https : !http)
     {
-      // When the way this form came is switched off with it: lead the browser to the way that stays
-      bool http = request.has(kSettingPortalHttp);
-      bool https = request.has(kSettingPortalHttps);
-      if (request.encrypted() ? !https : !http)
-      {
-        portalMovesTo(!request.encrypted());
-      }
+      portalMovesTo(!request.encrypted());
     }
     return result;
   }

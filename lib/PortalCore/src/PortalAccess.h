@@ -2,8 +2,9 @@
 //
 // The settings can switch either one off, but never both: the portal is the only way to change them back. Three
 // things keep "HTTPS only" from locking the portal out:
-// - HTTP can only be switched off by a form that itself came over HTTPS: so HTTPS has worked, on this board and
-//   in that browser, before it becomes the only way in (see checkAccess).
+// - HTTP can only be switched off by a form that itself came over HTTPS and leaves the certificate as it is: so
+//   HTTPS has worked, on this board, in that browser and with that certificate, before it becomes the only way
+//   in (see checkAccess). A new certificate comes into use with HTTP on.
 // - While the bridge runs, the portal answers over HTTP whatever the settings say when it otherwise couldn't be
 //   reached at all (see resolveAccess).
 // - On the setup access point the portal answers over HTTP, and only over HTTP. There the switches can be set
@@ -46,6 +47,8 @@ enum class AccessProblem {
   NothingOn,              // both switched off
   HttpsNeedsCertificate,  // HTTPS switched on without a certificate to show
   HttpOffNeedsHttps,      // HTTP switched off (or left off) by a form that came over HTTP
+  NewCertificateNeedsHttp,  // ...or by one that changes the certificate: no browser has got through with the
+                            // new one yet
 };
 
 // What a form asks for, and how it came.
@@ -55,6 +58,8 @@ struct AccessForm {
   bool certificateAfterSave;  // with this save, the bridge has a certificate and key it can use: one that is
                               // saved and stays, or one the form brings or asks for
   bool overHttps;             // the form came over HTTPS
+  bool newCertificate;        // the form brings or asks for a new certificate: the one HTTPS will show after
+                              // this save is not the one the form came over
 };
 
 // Check the switches of a form before they are saved.
