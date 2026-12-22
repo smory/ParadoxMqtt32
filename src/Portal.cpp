@@ -8,6 +8,7 @@
 
 #include "DeviceCrypto.h"
 #include "PortalAuth.h"
+#include "PortalCertificate.h"
 #include "WifiLink.h"
 #include "main.h"
 
@@ -261,7 +262,10 @@ static void sendSaved(const char* message, bool restarting){
 
 // ---- Requests
 
-// See portal::hostMatches().
+// See portal::hostMatches(). The bridge's names are its host name, with and without ".local", its addresses,
+// and the DNS names of its HTTPS certificate: an own certificate may be made for a name that only the user's
+// network gives the bridge. Sent on to the bridge's address instead, a browser would refuse that certificate,
+// which doesn't have the address.
 static bool addressedToBridge(){
   String station = WiFi.localIP().toString();
   String accessPoint = WiFi.softAPIP().toString();
@@ -271,7 +275,13 @@ static bool addressedToBridge(){
     WiFi.status() == WL_CONNECTED ? station.c_str() : "",
     inSetupMode() ? accessPoint.c_str() : "",
   };
-  return portal::hostMatches(web->hostHeader().c_str(), hosts, sizeof(hosts) / sizeof(hosts[0]));
+  String host = web->hostHeader();
+  if (portal::hostMatches(host.c_str(), hosts, sizeof(hosts) / sizeof(hosts[0])))
+  {
+    return true;
+  }
+  TlsIdentity* certificate = portalIdentity();
+  return certificate != NULL && certificate->madeFor(host.c_str());
 }
 
 // To the portal at the address the request came in on.

@@ -10,6 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <PortalHttp.h>
+
 // The SDK's crypto library is prebuilt: make sure it has what is used here.
 #if !defined(MBEDTLS_X509_CRT_WRITE_C) || !defined(MBEDTLS_PK_WRITE_C) || !defined(MBEDTLS_PEM_WRITE_C) || \
     !defined(PSA_WANT_ALG_ECDSA) || !defined(PSA_WANT_ECC_SECP_R1_256)
@@ -153,25 +155,48 @@ static void addName(char* names, size_t size, const char* name, size_t length) {
   names[used + length] = 0;
 }
 
-static void readNames(const mbedtls_x509_crt& certificate, char* names, size_t size) {
-  names[0] = 0;
-  for (const mbedtls_x509_sequence* entry = &certificate.subject_alt_names; entry != NULL && entry->buf.p != NULL;
-       entry = entry->next) {
+// Go through what a certificate is made for (its subject alternative names): use(type, value) gets each DNS
+// name and IPv4 address, until it returns true. True when one did.
+template <typename Use>
+static bool anyName(const mbedtls_x509_crt& certificate, Use use) {
+  bool found = false;
+  for (const mbedtls_x509_sequence* entry = &certificate.subject_alt_names;
+       !found && entry != NULL && entry->buf.p != NULL; entry = entry->next) {
     mbedtls_x509_subject_alternative_name name;
     memset(&name, 0, sizeof(name));
     if (mbedtls_x509_parse_subject_alt_name(&entry->buf, &name) != 0) {
       continue;  // a kind of name the library doesn't know
     }
     const mbedtls_x509_buf& value = name.san.unstructured_name;
-    if (name.type == MBEDTLS_X509_SAN_DNS_NAME) {
+    if (name.type == MBEDTLS_X509_SAN_DNS_NAME || (name.type == MBEDTLS_X509_SAN_IP_ADDRESS && value.len == 4)) {
+      found = use(name.type, value);
+    }
+    mbedtls_x509_free_subject_alt_name(&name);
+  }
+  return found;
+}
+
+static void readNames(const mbedtls_x509_crt& certificate, char* names, size_t size) {
+  names[0] = 0;
+  anyName(certificate, [names, size](int type, const mbedtls_x509_buf& value) {
+    if (type == MBEDTLS_X509_SAN_DNS_NAME) {
       addName(names, size, (const char*)value.p, value.len);
-    } else if (name.type == MBEDTLS_X509_SAN_IP_ADDRESS && value.len == 4) {
+    } else {
       char address[16];
       int length = snprintf(address, sizeof(address), "%u.%u.%u.%u", value.p[0], value.p[1], value.p[2], value.p[3]);
       addName(names, size, address, (size_t)length);
     }
-    mbedtls_x509_free_subject_alt_name(&name);
-  }
+    return false;  // all of them
+  });
+}
+
+bool TlsIdentity::madeFor(const char* hostHeader) const {
+  // Its DNS names only. An address it is made for is of no use here: the bridge's own address is known without
+  // the certificate, and no request reaches the bridge at another.
+  return ready_ && anyName(certificate_, [hostHeader](int type, const mbedtls_x509_buf& value) {
+    return type == MBEDTLS_X509_SAN_DNS_NAME &&
+           portal::hostMatchesName(hostHeader, (const char*)value.p, value.len);
+  });
 }
 
 static bool readFingerprint(const mbedtls_x509_crt& certificate, char* out, size_t outSize) {

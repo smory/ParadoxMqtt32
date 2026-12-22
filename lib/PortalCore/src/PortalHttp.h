@@ -16,6 +16,14 @@ bool cookieValue(const char* header, const char* name, char* out, size_t outSize
 // visitor's browser (DNS rebinding); both get redirected to the board's address.
 bool hostMatches(const char* hostHeader, const char* const* hosts, size_t count);
 
+// True when a Host header names what a DNS name of a certificate stands for, ignoring case and a port: the name
+// itself, or, when the name's first label is "*", any one label in its place. "*.home.example" stands for
+// "alarm.home.example", but not for "home.example" or "a.b.home.example". As browsers do, a star is taken
+// only before at least two more labels ("*.example" stands for nothing) and never for part of an address made
+// of numbers.
+// name: nameLength characters, which needn't end with a zero (as they are in a certificate).
+bool hostMatchesName(const char* hostHeader, const char* name, size_t nameLength);
+
 }  // namespace portal
 
 #endif

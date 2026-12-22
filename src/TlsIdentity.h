@@ -47,6 +47,10 @@ class TlsIdentity {
   void clear();
   bool ready() const { return ready_; }
 
+  // True when the certificate is made for the name in a Host header ("name" or "name:443"): one of its DNS
+  // names, as a browser reads them (see portal::hostMatchesName()). False while there is no certificate.
+  bool madeFor(const char* hostHeader) const;
+
   // For TlsServerConfig::begin(): valid while this object is, and ready()
   mbedtls_x509_crt* certificate() { return &certificate_; }
   mbedtls_pk_context* key() { return &key_; }

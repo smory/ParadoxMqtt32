@@ -382,6 +382,55 @@ static void test_host_matches() {
   TEST_ASSERT_FALSE(portal::hostMatches(":80", hosts, count));
 }
 
+// A Host header against a certificate's name, which is name.length() characters with more behind them
+static bool matchesName(const char* host, const char* name) {
+  std::string buffer = std::string(name) + ".evil.example";
+  return portal::hostMatchesName(host, buffer.c_str(), strlen(name));
+}
+
+static void test_host_matches_certificate_name() {
+  // The name itself, ignoring case and a port
+  TEST_ASSERT_TRUE(matchesName("alarm.home.example", "alarm.home.example"));
+  TEST_ASSERT_TRUE(matchesName("ALARM.Home.Example", "alarm.home.example"));
+  TEST_ASSERT_TRUE(matchesName("alarm.home.example:443", "Alarm.home.example"));
+  TEST_ASSERT_TRUE(matchesName("alarm", "alarm"));
+  TEST_ASSERT_FALSE(matchesName("alarm.home.example", "alarm.home.exampl"));
+  TEST_ASSERT_FALSE(matchesName("alarm.home.exampl", "alarm.home.example"));
+  TEST_ASSERT_FALSE(matchesName("xalarm.home.example", "alarm.home.example"));
+  TEST_ASSERT_FALSE(matchesName("alarm.home.example.evil.example", "alarm.home.example"));
+  TEST_ASSERT_FALSE(matchesName("evil.example", "alarm.home.example"));
+
+  // A star as the first label: any one label there
+  TEST_ASSERT_TRUE(matchesName("alarm.home.example", "*.home.example"));
+  TEST_ASSERT_TRUE(matchesName("Alarm.HOME.example:8443", "*.home.example"));
+  TEST_ASSERT_FALSE(matchesName("home.example", "*.home.example"));
+  TEST_ASSERT_FALSE(matchesName(".home.example", "*.home.example"));
+  TEST_ASSERT_FALSE(matchesName("a.b.home.example", "*.home.example"));
+  TEST_ASSERT_FALSE(matchesName("alarm.home.example.evil.example", "*.home.example"));
+  TEST_ASSERT_FALSE(matchesName("alarmhome.example", "*.home.example"));
+  TEST_ASSERT_FALSE(matchesName("alarm.xhome.example", "*.home.example"));
+  // ...and nowhere else, not as part of a label, and not before a single label: that would be every site of
+  // a whole top-level domain
+  TEST_ASSERT_FALSE(matchesName("alarm.home.example", "alarm.*.example"));
+  TEST_ASSERT_FALSE(matchesName("alarm.home.example", "a*.home.example"));
+  TEST_ASSERT_FALSE(matchesName("alarm.home.example", "*larm.home.example"));
+  TEST_ASSERT_FALSE(matchesName("evil.example", "*.example"));
+  TEST_ASSERT_FALSE(matchesName("evil.example", "*"));
+  TEST_ASSERT_FALSE(matchesName("evil.example", "*."));
+  TEST_ASSERT_FALSE(matchesName("evil.example", "*.."));
+  TEST_ASSERT_FALSE(matchesName("evil.example.", "*.example."));
+  TEST_ASSERT_FALSE(matchesName("evil..example", "*..example"));
+  TEST_ASSERT_TRUE(matchesName("x.a.b", "*.a.b"));
+  // ...and never for part of an address
+  TEST_ASSERT_FALSE(matchesName("192.168.1.20", "*.168.1.20"));
+
+  TEST_ASSERT_FALSE(matchesName("", "alarm.home.example"));
+  TEST_ASSERT_FALSE(matchesName(":443", "alarm.home.example"));
+  TEST_ASSERT_FALSE(matchesName("alarm.home.example", ""));
+  TEST_ASSERT_FALSE(portal::hostMatchesName(NULL, "alarm", 5));
+  TEST_ASSERT_FALSE(portal::hostMatchesName("alarm", NULL, 5));
+}
+
 // ---- PortalForm
 
 static const portal::Field kServer = {"mqtt_server", "MQTT server", NULL, portal::FieldType::Text, true, 49, 0, 0};
@@ -1394,6 +1443,7 @@ int main() {
   RUN_TEST(test_stored_password_needs_working_crypto_and_room);
   RUN_TEST(test_cookie_value);
   RUN_TEST(test_host_matches);
+  RUN_TEST(test_host_matches_certificate_name);
   RUN_TEST(test_check_field);
   RUN_TEST(test_describe_problem);
   RUN_TEST(test_writer_escapes_text);

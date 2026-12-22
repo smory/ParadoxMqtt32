@@ -117,6 +117,11 @@ Check changes by running the tests, building both envs and testing on the device
   setup page that way), and the Settings page is there too: that is the way back from an HTTPS that stopped
   working, so don't hide it there. An own certificate is taken only when a TLS server may use it
   (`TlsIdentity::read()`): with any other, every handshake fails and nothing tells the bridge.
+- The portal answers only requests addressed to the bridge (`addressedToBridge()` in `Portal.cpp`): its host
+  name, with and without `.local`, its addresses and the DNS names of its HTTPS certificate
+  (`TlsIdentity::madeFor()`, `portal::hostMatchesName()`). Everything else is sent on to the bridge's address.
+  Keep a name out of that list unless the bridge's owner gave it to the bridge: the check is what stops another
+  site from reaching the portal through a visitor's browser.
 - Nothing in `TlsSession` waits for a browser (only `write()` does, for a limited time): a handshake is a step
   per pass of the main loop. Keep it so, or a browser that says nothing stalls the panel's traffic. The private
   key of the HTTPS certificate is a secret: sealed under the purpose `portal-tls-key`, never on a page, never

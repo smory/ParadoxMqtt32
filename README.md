@@ -192,7 +192,11 @@ Three more things keep the bridge from locking you out:
   elliptic-curve keys (P-256, P-384); larger keys would keep the bridge busy for seconds with every connection.
   The certificate needs the names you open the portal by as subject alternative names, and has to be one for a
   server: if it has a key usage, that includes digital signatures, and if it has an extended key usage, that
-  includes server authentication. With `openssl`, for an authority in `ca.crt` and `ca.key`:
+  includes server authentication. The names can be others than the bridge's own, for example one that your
+  router gives the bridge: the portal answers under every DNS name of its certificate (a name that starts with
+  `*.` stands for any one label there, as in browsers), besides its host name, `<host name>.local` and its
+  address. A request under any other name is sent on to the bridge's address. With `openssl`, for an authority
+  in `ca.crt` and `ca.key`:
 
   ```sh
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout bridge.key -out bridge.csr \
@@ -476,8 +480,8 @@ Plain text messages on the in topic:
   chip's factory MAC address. A firmware update over USB or OTA keeps the secret; erasing the flash removes it
   together with the settings. So the stored password is useless on another board, and so is a copy of the
   settings files without the board. (The MAC address alone would be a poor key: every Wi-Fi frame carries it.)
-- The portal only answers requests addressed to the bridge, takes forms only from its own pages, and loads nothing
-  from other sites.
+- The portal only answers requests addressed to the bridge (its host name, its address, or a DNS name of its
+  HTTPS certificate), takes forms only from its own pages, and loads nothing from other sites.
 - The private key of the portal's HTTPS certificate is kept in `/portalcert.json` encrypted in the same way, so
   the file alone, or on another board, lets nobody pose as the bridge. In the board's memory the key is plain:
   the bridge needs it for every connection. The browser's session cookie of an unlock over HTTPS is never sent
