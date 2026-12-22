@@ -9,9 +9,11 @@
 #include "BrokerCertificate.h"
 #include "Discovery.h"
 #include "Mqtt.h"
+#include "NetworkSetup.h"
 #include "PanelInfo.h"
 #include "Portal.h"
 #include "PortalAuth.h"
+#include "UsersPage.h"
 #include "WifiLink.h"
 #include "ZoneConfig.h"
 #include "ZoneState.h"
@@ -71,6 +73,20 @@ class StatusPage : public PortalPage {
       portal::writeNote(page, portal::NoteKind::Warning,
                         "A saved MQTT user name or password can't be read on this board (the settings come from "
                         "another board, or the board's key was erased). Enter the login again on the MQTT page.");
+    }
+    if (updatePasswordUnreadable())
+    {
+      portal::writeNote(page, portal::NoteKind::Warning,
+                        "An update password is saved, but this board can't read it (the settings come from "
+                        "another board, or the board's key was erased). Updates over Wi-Fi are off, and settings "
+                        "can't be saved, until a new one is entered on the Updates page.");
+    }
+    else if (otaPassword[0] == 0)
+    {
+      portal::writeNote(page, portal::NoteKind::Warning,
+                        "Firmware updates over Wi-Fi have no password: anyone on your network can flash the "
+                        "bridge, and a firmware of their own can read what the bridge keeps. Set one on the "
+                        "Updates page.");
     }
     portal::StatusView view = {
       (uint32_t)(millis() / 1000),
@@ -223,6 +239,8 @@ class WifiPart : public FormPart {
     char ssid[33];
     if (chosenNetwork(request, ssid) != Choice::Join)
     {
+      // Keep: also not a network that an earlier form chose and that was then rejected for another reason
+      forgetWifiNetworkForNextStart();
       return SaveResult::Saved;
     }
     String password = request.secret(portal::kFieldWifiPassword);
@@ -718,5 +736,6 @@ void startPortal(WebServer& server){
     addPortalPage(&(new SettingsPage(settingPageAt(i)))->page);
   }
   addPortalPage(&zonesPage);
+  addPortalPage(usersPage());
   addPortalPage(&passwordPage);
 }

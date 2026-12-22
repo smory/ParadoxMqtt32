@@ -53,6 +53,24 @@
 #define PasswordHashMinRounds 5000
 #define PasswordHashMaxRounds 200000
 
+// Commands of the bridge's users carry a one-time code of an authenticator app (see BridgeUsers.h). A new code
+// comes every 30 seconds. Besides the current one the bridge accepts this many older and this many newer codes,
+// for the time a command travels and for a phone's clock that is off a little. Every code more that counts is
+// one more that a guess can hit: with one older and one newer, 3 of 1,000,000.
+#define UserOtpStepsBack 1
+#define UserOtpStepsAhead 1
+// Wrong codes lock a user: this many of them within the window lock the user for UserLockSeconds. A right code
+// ends the count. So guessing a user's code gets at most UserOtpAttempts - 1 tries per window for good, here
+// 96 a day; each has the chance above.
+#define UserOtpAttempts 5
+#define UserOtpAttemptWindowSeconds 3600
+#define UserLockSeconds 10800          // 3 hours; counted in the bridge's running time, not by the clock
+
+// Updates over Wi-Fi (OTA) take the password set on the portal's Updates page. This is its shortest length.
+// Nothing slows down guessing it over the network, and whoever listens to an update can try passwords against
+// what they heard, so a long random one is the right kind.
+#define OtaPasswordMinLength 8
+
 // MQTT connection tries while a broker can't be reached. A try blocks the bridge for seconds (the panel's bytes
 // wait in the receive buffer meanwhile), so a connection that keeps failing is tried less often. The times count
 // from the end of a try.
@@ -158,7 +176,7 @@ const bool UseHassDiscovery = 1;
 #define InMessageMaxLength 256
 
 // Settings that commands on the in topic can change at runtime (defined in main.cpp):
-// trace=1/0 (trace output on the USB serial port, default off), ota=1/0 (default on), and
+// trace=1/0 (trace output on the USB serial port, default off), ota=0 (no OTA updates until the next restart), and
 // sendeventdescriptions=1/0 (event descriptions in the out messages, default on; they can slow down
 // busy systems).
 extern bool TRACE;

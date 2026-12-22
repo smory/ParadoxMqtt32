@@ -5,6 +5,7 @@
 
 #include <ParadoxZones.h>
 
+#include "FlashFiles.h"
 #include "Log.h"
 #include "Zones.h"
 
@@ -51,26 +52,10 @@ bool saveZoneConfig(const zonecore::Settings& next){
   JsonDocument json;
   zonecore::settingsToJson(next, json);
 
-  File file = SPIFFS.open(kTempFile, "w");
-  if (!file)
+  if (!saveJsonFile(kConfigFile, kTempFile, json))
   {
     trc(F("Can't write the zone settings"));
     return false;
-  }
-  size_t written = serializeJson(json, file);
-  file.close();
-  if (written == 0 || written != measureJson(json))
-  {
-    trc(F("Can't write the zone settings"));
-    SPIFFS.remove(kTempFile);
-    return false;
-  }
-  // From here on the new settings are the saved ones: should the rename fail, the next start picks up the
-  // temporary file.
-  SPIFFS.remove(kConfigFile);
-  if (!SPIFFS.rename(kTempFile, kConfigFile))
-  {
-    trc(F("Can't rename the zone settings file"));
   }
   settings = next;
   return true;

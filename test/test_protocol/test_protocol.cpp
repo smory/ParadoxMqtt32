@@ -251,6 +251,82 @@ static void test_command_json() {
   TEST_ASSERT_FALSE(parseCommandJson(bad, strlen(bad), false, c));
 }
 
+static Command parsed(const char* json) {
+  Command c;
+  memset(&c, 0x55, sizeof(c));  // nothing is left as it was
+  TEST_ASSERT_TRUE_MESSAGE(parseCommandJson(json, strlen(json), false, c), json);
+  return c;
+}
+
+static void test_command_json_of_a_user() {
+  // A command of a bridge user: the name in lower case, the one-time code as its six digits
+  Command c = parsed("{\"user\":\"Anna\",\"otp\":\"012345\",\"Command\":\"arm\",\"Subcommand\":\"1\"}");
+  TEST_ASSERT_TRUE(c.byUser);
+  TEST_ASSERT_EQUAL_STRING("anna", c.user);
+  TEST_ASSERT_EQUAL_STRING("012345", c.otp);
+  TEST_ASSERT_EQUAL_HEX8(kCmdFullArm, c.command);
+  TEST_ASSERT_EQUAL(1, c.subcommand);
+  TEST_ASSERT_FALSE(c.codeValid);  // it carries no panel code
+
+  // The code as a number has lost its leading zeros: they are put back
+  c = parsed("{\"user\":\"anna\",\"otp\":12345,\"Command\":\"disarm\"}");
+  TEST_ASSERT_EQUAL_STRING("012345", c.otp);
+  c = parsed("{\"user\":\"anna\",\"otp\":0,\"Command\":\"disarm\"}");
+  TEST_ASSERT_EQUAL_STRING("000000", c.otp);
+  c = parsed("{\"user\":\"anna\",\"otp\":999999,\"Command\":\"disarm\"}");
+  TEST_ASSERT_EQUAL_STRING("999999", c.otp);
+
+  // What isn't a code is no code
+  const char* const badCodes[] = {
+      "{\"user\":\"anna\",\"otp\":\"12345\"}",   "{\"user\":\"anna\",\"otp\":\"1234567\"}",
+      "{\"user\":\"anna\",\"otp\":\"12345a\"}",  "{\"user\":\"anna\",\"otp\":\" 12345\"}",
+      "{\"user\":\"anna\",\"otp\":1000000}",     "{\"user\":\"anna\",\"otp\":-12345}",
+      "{\"user\":\"anna\",\"otp\":1234.5}",      "{\"user\":\"anna\",\"otp\":true}",
+      "{\"user\":\"anna\",\"otp\":null}",        "{\"user\":\"anna\",\"otp\":[1,2,3,4,5,6]}",
+      "{\"user\":\"anna\"}",
+  };
+  for (const char* json : badCodes) {
+    c = parsed(json);
+    TEST_ASSERT_TRUE_MESSAGE(c.byUser, json);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", c.otp, json);
+  }
+
+  // A "password" next to "user" isn't read: no code from the message can reach the panel
+  c = parsed("{\"user\":\"anna\",\"password\":\"1234\",\"otp\":\"123456\",\"Command\":\"arm\"}");
+  TEST_ASSERT_TRUE(c.byUser);
+  TEST_ASSERT_FALSE(c.codeValid);
+  TEST_ASSERT_EQUAL_HEX8(0xA0, c.code.bytes[0]);  // as without a password
+  TEST_ASSERT_EQUAL_HEX8(0xA0, c.code.bytes[1]);
+
+  // A name that isn't one is nobody's, but the command stays a user's command (it never falls back to the
+  // password). A name that is too long isn't cut short: its first 16 characters could be someone.
+  const char* const badNames[] = {
+      "{\"user\":\"abcdefghijklmnopq\",\"password\":\"1234\",\"otp\":\"123456\"}",
+      "{\"user\":\"\",\"password\":\"1234\",\"otp\":\"123456\"}",
+      "{\"user\":7,\"password\":\"1234\",\"otp\":\"123456\"}",
+      "{\"user\":null,\"password\":\"1234\",\"otp\":\"123456\"}",
+      "{\"user\":[\"anna\"],\"password\":\"1234\",\"otp\":\"123456\"}",
+  };
+  for (const char* json : badNames) {
+    c = parsed(json);
+    TEST_ASSERT_TRUE_MESSAGE(c.byUser, json);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", c.user, json);
+    TEST_ASSERT_FALSE_MESSAGE(c.codeValid, json);
+  }
+  c = parsed("{\"user\":\"abcdefghijklmnop\",\"otp\":\"123456\"}");  // 16 characters
+  TEST_ASSERT_EQUAL_STRING("abcdefghijklmnop", c.user);
+
+  // A command with a panel code is no user's command, with or without an "otp"
+  c = parsed("{\"password\":\"1234\",\"Command\":\"arm\"}");
+  TEST_ASSERT_FALSE(c.byUser);
+  TEST_ASSERT_EQUAL_STRING("", c.user);
+  TEST_ASSERT_EQUAL_STRING("", c.otp);
+  TEST_ASSERT_TRUE(c.codeValid);
+  c = parsed("{\"password\":\"1234\",\"otp\":\"123456\",\"Command\":\"arm\"}");
+  TEST_ASSERT_FALSE(c.byUser);
+  TEST_ASSERT_TRUE(c.codeValid);
+}
+
 static void test_status_blocks() {
   uint8_t f[kFrameLength] = {0x51, 0x00, 0x80, 0x00};
   f[4] = 0x82;
@@ -404,6 +480,7 @@ int main() {
   RUN_TEST(test_wipe_memory);
   RUN_TEST(test_command_names_and_subcommands);
   RUN_TEST(test_command_json);
+  RUN_TEST(test_command_json_of_a_user);
   RUN_TEST(test_status_blocks);
   RUN_TEST(test_voltages);
   RUN_TEST(test_panel_info);

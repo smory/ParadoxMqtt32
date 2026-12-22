@@ -103,7 +103,8 @@ class FormPart {
   virtual SaveResult apply(const PortalRequest& request, char* message, size_t messageSize) = 0;
 };
 
-// A page that is one form made of parts. A save checks every part first and stores only when all are fine.
+// A page that is one form made of parts. A save checks every part first and stores only when all are fine,
+// from the last part to the first: a part whose storing can't be taken back belongs at the top.
 class FormPage : public PortalPage {
  public:
   // savedMessage: shown after a save. visible: NULL for always.

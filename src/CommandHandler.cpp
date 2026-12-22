@@ -1,9 +1,9 @@
 #include "CommandHandler.h"
 
-#include <esp_wifi.h>
 #include <sys/time.h>
 
 #include "ArmState.h"
+#include "BridgeUsers.h"
 #include "Log.h"
 #include "Mqtt.h"
 #include "Discovery.h"
@@ -122,27 +122,17 @@ static void handleSetting(String progEvent){
     OTAUpdate = 0;
     Debug.println("OTA update is OFF");
   }
-  else if (progEvent == "ota=1")
+  else if (progEvent == "ota=1" || progEvent == "resetwifi=1")
   {
-    OTAUpdate = 1;
-    Debug.println("OTA update is ON");
-  }
-  else if (progEvent == "resetwifi=1")
-  {
-    Debug.println("Resetting WIFI Settings");
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT(); //load the flash-saved configs
-    esp_wifi_init(&cfg); //initiate and allocate wifi resources (does not matter if connection fails)
-    delay(2000); //wait a bit
-    if (esp_wifi_restore() != ESP_OK)
-    {
-      Debug.println("WiFi is not initialized by esp_wifi_init ");
-    }
-    else
-    {
-      Debug.println("WiFi Configurations Cleared!");
-    }
-    delay(1000);
-    ESP.restart();
+    // These two were settings once. They carry no code, so whoever can write the in topic could undo an OTA
+    // block with the one, and with the other take the bridge off its network until someone sets it up on
+    // site. Blocking updates (ota=0) stays: it opens nothing.
+    trc(F("A setting that isn't taken over MQTT"));
+    sendMQTT(root_topicStatus,
+             progEvent == "ota=1"
+                 ? "{\"status\":\"ota=1 isn't taken over MQTT: a restart of the bridge allows updates again\"}"
+                 : "{\"status\":\"resetwifi=1 isn't taken over MQTT: change the network on the portal's Wi-Fi page\"}",
+             false);
   }
   else if (progEvent == "sendeventdescriptions=1")
   {
@@ -301,6 +291,121 @@ static void scheduleSetDate(const paradox::Command& data){
   }
 }
 
+static void reportNotRun(const char* why, const char* user){
+  String status = String("{\"status\":\"Command not run: ") + why + "\"";
+  if (user != NULL)
+  {
+    status += String(",\"user\":\"") + user + "\"";
+  }
+  sendMQTT(root_topicStatus, status + "}", false);
+}
+
+// A command of a bridge user: check its one-time code and whether the user may run it. True when it may run:
+// data then has the user's panel code, which the bridge keeps. Otherwise nothing of it reaches the panel, and
+// the status topic says why.
+static bool authorizeUserCommand(paradox::Command& data){
+  if (data.command == paradox::kCmdNone)
+  {
+    // Before the code is looked at: a command that is none doesn't use a code up
+    trc(F("Bad Command "));
+    sendMQTT(root_topicStatus, "{\"status\":\"Bad Command\" }", false);
+    return false;
+  }
+  const char* problem = userCommandsProblem();
+  if (problem != NULL)
+  {
+    trc(F("One-time codes can't be checked now"));
+    reportNotRun(problem, NULL);
+    return false;
+  }
+
+#if PANEL_DEBUG
+  unsigned long checkStarted = micros();
+#endif
+  usercore::OtpAnswer answer = checkUserOtp(data.user, data.otp, data.command);
+#if PANEL_DEBUG
+  // How long the check held the bridge up: opening the user's record, the codes around now, and for a new
+  // code the write to the flash
+  char checkLabel[40];
+  snprintf(checkLabel, sizeof(checkLabel), "otp-check(%lu us)", micros() - checkStarted);
+#endif
+  bool run = false;
+  if (answer.result == usercore::OtpResult::Accepted && paradox::isValidUserCode(answer.code, USE6DigitCode))
+  {
+    data.code = paradox::parseUserCode(answer.code, USE6DigitCode);
+    data.codeValid = true;
+    run = true;
+  }
+  bool codeFits = run;
+  usercore::OtpResult result = answer.result;
+  uint32_t lockMinutes = (answer.lockSeconds + 59) / 60;
+  // The name as the bridge keeps it (letters, digits, "-", "_", "."): never what the message said, which
+  // could be anything. No name for a user that doesn't exist.
+  char user[usercore::kNameMaxLength + 1] = "";
+  if (answer.user >= 0)
+  {
+    strlcpy(user, bridgeUsers().at(answer.user).name, sizeof(user));
+  }
+  paradox::wipeMemory(&answer, sizeof(answer));  // before anything is published: it holds the panel code
+#if PANEL_DEBUG
+  publishRawBytes(checkLabel, NULL, 0);
+#endif
+
+  switch (result)
+  {
+    case usercore::OtpResult::Accepted:
+      if (codeFits)
+      {
+        trc(F("One-time code accepted"));
+        sendMQTT(root_topicStatus, String("{\"status\":\"Command accepted\",\"user\":\"") + user + "\"}", false);
+      }
+      else
+      {
+        // Saved by a firmware built for the other code length
+        reportNotRun(USE6DigitCode ? "the panel code saved for this user doesn't have 6 digits"
+                                   : "the panel code saved for this user doesn't have 4 digits",
+                     user);
+      }
+      break;
+    case usercore::OtpResult::Refused:
+      // The same for a user that doesn't exist and for a wrong code, and without a name
+      trc(F("User or one-time code not accepted"));
+      reportNotRun("user or one-time code not accepted", NULL);
+      break;
+    case usercore::OtpResult::Used:
+      trc(F("One-time code already used"));
+      reportNotRun("one-time code already used, wait for the next one", user);
+      break;
+    case usercore::OtpResult::Locked:
+      trc(F("User locked"));
+      sendMQTT(root_topicStatus,
+               String("{\"status\":\"Command not run: user locked\",\"user\":\"") + user + "\",\"minutes_left\":" +
+                   String(lockMinutes) + "}",
+               false);
+      break;
+    case usercore::OtpResult::LockedNow:
+      trc(F("User locked after wrong one-time codes"));
+      sendMQTT(root_topicStatus,
+               String("{\"status\":\"User locked after wrong one-time codes\",\"user\":\"") + user +
+                   "\",\"minutes\":" + String(lockMinutes) + "}",
+               false);
+      break;
+    case usercore::OtpResult::NotAllowed:
+      trc(F("Command not allowed for this user"));
+      reportNotRun("not allowed for this user", user);
+      break;
+    case usercore::OtpResult::Unreadable:
+      trc(F("User can't be read on this board"));
+      reportNotRun("this user can't be read on this board, save it again in the portal", user);
+      break;
+    case usercore::OtpResult::NotKept:
+      trc(F("One-time code couldn't be kept as used"));
+      reportNotRun("the one-time code couldn't be recorded as used", user);
+      break;
+  }
+  return run;
+}
+
 // One in-topic message: a setting or a JSON command. payload has room for a terminating zero at [length].
 static void handleMessage(char* payload, unsigned int length){
   payload[length] = '\0';
@@ -322,7 +427,21 @@ static void handleMessage(char* payload, unsigned int length){
     return;
   }
   trc(F("Json Data is ok "));
-  if (!data.codeValid)
+  bool run = false;
+  if (data.byUser)
+  {
+    // In a user's name, with a one-time code: the panel code comes from the bridge's users
+    run = authorizeUserCommand(data);
+  }
+  else if (!panelCodeCommandsAllowed())
+  {
+    // Not even a login, whatever the code: see the Users page
+    trc(F("Command with a panel code, not run: they are switched off"));
+    reportNotRun(usersFileUnreadable() ? "the saved users can't be read, save the portal's Users page"
+                                       : "commands with a panel code are switched off",
+                 NULL);
+  }
+  else if (!data.codeValid)
   {
     // Not even a login: a made-up code would count as a wrong one, toward a keypad lockout
     trc(F("Command without a valid code, not run"));
@@ -330,32 +449,39 @@ static void handleMessage(char* payload, unsigned int length){
                                              : "{\"status\":\"Command not run: the code must have 4 digits\"}",
              false);
   }
-  else if (data.command == paradox::kCmdSetDate)
+  else
+  {
+    run = true;
+  }
+
+  if (run && data.command == paradox::kCmdSetDate)
   {
     scheduleSetDate(data);
   }
-  else
+  else if (run)
   {
     runPanelCommand(data);
   }
   paradox::wipeMemory(&data, sizeof(data));
 }
 
-// The queued messages, in order, and the follow-up, until none are left: also those that arrive while these run.
-// Reports the messages that were dropped.
+// The queued messages, in order, then the follow-up. Reports the messages that were dropped.
+//
+// At most a queue's worth of messages per call, then back to the main loop, which calls again. Answering a
+// message publishes, and publishing lets the next message in: with messages arriving as fast as they are
+// answered, "until the queue is empty" would never come. Messages that are refused don't touch the panel, so
+// nothing would read the panel's bytes meanwhile (its events would be lost once the receive buffer is full),
+// and the portal and OTA updates would stand still too.
 static void runQueued(){
   unsigned int messageLength;
-  do
+  reportDroppedMessages();  // may deliver more messages
+  for (int handled = 0; handled < InQueueLength && takeQueuedMessage(currentMessage, messageLength); handled++)
   {
-    reportDroppedMessages();  // may deliver more messages
-    while (takeQueuedMessage(currentMessage, messageLength))
-    {
-      handleMessage(currentMessage, messageLength);
-      paradox::wipeMemory(currentMessage, sizeof(currentMessage));
-      reportDroppedMessages();
-    }
-    runFollowUp();  // may deliver more messages
-  } while (queueCount > 0 || hasDroppedMessages());
+    handleMessage(currentMessage, messageLength);
+    paradox::wipeMemory(currentMessage, sizeof(currentMessage));
+    reportDroppedMessages();
+  }
+  runFollowUp();  // may deliver more messages
 }
 
 void handleInMessage(byte* payload, unsigned int length) {

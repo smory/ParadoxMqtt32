@@ -68,9 +68,10 @@ const SettingPage& settingPageAt(size_t index);
 // The setting with this name, NULL when there is none.
 const BridgeSetting* findSetting(const char* name);
 
-// Mount SPIFFS (formatted if it can't be mounted; the zone and panel caches and the portal password use it too),
-// then give every setting its default, and the value in /config.json where the file has one. Call after
-// deviceCryptoBegin(): the sealed settings need the board's key.
+// Mount the file system (mountFlashFiles(): the zone and panel caches, the portal password and the users use
+// it too), then give every setting its default, and the value in /config.json where the file has one. Call
+// after deviceCryptoBegin(): the sealed settings need the board's key. When the file system isn't available
+// (flashFilesAvailable()), the settings are the defaults: no broker, so the bridge is off MQTT for that start.
 void loadSettings();
 
 // Write every setting to /config.json, with the values in `next`. False when the file couldn't be written, or a
@@ -87,8 +88,13 @@ bool settingsHavePlainSecrets();
 // Rewrite such a file with the logins sealed. False when that didn't work; the file is then as it was.
 bool sealStoredSecrets();
 
-// True when /config.json holds a sealed setting that this board can't open (the file comes from another board,
-// or the board's key was erased). That setting is empty until it is entered again.
+// True when /config.json holds a sealed MQTT login that this board can't open (the file comes from another
+// board, or the board's key was erased). That setting is empty until it is entered again.
 bool settingsHaveUnreadableSecrets();
+
+// The same for the update password (see NetworkSetup.h). It is told apart because of what follows from it:
+// an MQTT login that can't be read means no connection, an update password that can't be read must not mean
+// updates without one.
+bool updatePasswordUnreadable();
 
 #endif

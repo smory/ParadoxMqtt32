@@ -7,16 +7,20 @@
 #include <SealedText.h>
 
 #include "DeviceCrypto.h"
+#include "FlashFiles.h"
 #include "Log.h"
 #include "Mqtt.h"
+#include "NetworkSetup.h"
 
 static const char* const kConfigFile = "/config.json";
 // A save writes this file first and renames it, so a power cut during a save leaves the old settings or the new
 // ones, never half a file (which would take the bridge off MQTT).
 static const char* const kTempFile = "/config.tmp";
 
-// For deviceCrypto(): the key the logins are sealed with. Never rename: the files on the boards depend on it.
+// For deviceCrypto(): the keys the sealed settings are sealed with, one per kind of secret. Never rename: the
+// files on the boards depend on them.
 static const char kSealPurpose[] = "mqtt-login";
+static const char kOtaSealPurpose[] = "ota-password";
 // A sealed setting's key in /config.json is its name with this added
 static const char kSealedSuffix[] = "_sealed";
 
@@ -34,6 +38,7 @@ static const char kTlsUser[] = "mqtt_tls_user";
 static const char kTlsPassword[] = "mqtt_tls_password";
 static const char kTlsCertificates[] = "mqtt_tls_cert";
 static const char kTlsName[] = "mqtt_tls_name";
+static const char kOtaPassword[] = "ota_password";
 
 // Where the logins would go, with the settings as they are now.
 static mqttcore::LoginRoutes savedRoutes(){
@@ -97,8 +102,35 @@ static const SettingGroup kTls = {
   "certificate is genuine and made for this server.",
 };
 
-static const SettingPage* const kPages[] = {&kMqttPage};
-static const SettingGroup* const kGroups[] = {&kPlain, &kTls};
+static bool unreadableUpdatePassword = false;
+
+static bool checkUpdatesPage(const NewSettings& next, char* message, size_t messageSize){
+  // A saved password that the form keeps was checked when it was saved
+  size_t length = strlen(next.value(kOtaPassword));
+  if (unreadableUpdatePassword && length == 0)
+  {
+    strlcpy(message, "The saved update password can't be read on this board. Enter a new one.", messageSize);
+    return false;
+  }
+  if (!next.kept(kOtaPassword) && length > 0 && length < OtaPasswordMinLength)
+  {
+    snprintf(message, messageSize, "The update password needs at least %d characters.", OtaPasswordMinLength);
+    return false;
+  }
+  return true;
+}
+
+static const SettingPage kUpdatesPage = {"/updates", "Updates", checkUpdatesPage};
+
+static const SettingGroup kOta = {
+  &kUpdatesPage, "Firmware updates over Wi-Fi (OTA)",
+  "Whoever can flash the bridge can read everything it keeps: the portal password's record, the MQTT logins, "
+  "and the panel codes and keys of the users. With a password here, an update over Wi-Fi needs it. Without one, "
+  "anyone on your network can flash the bridge.",
+};
+
+static const SettingPage* const kPages[] = {&kMqttPage, &kUpdatesPage};
+static const SettingGroup* const kGroups[] = {&kPlain, &kTls, &kOta};
 
 // Longest value a buffer holds
 #define MAX_LENGTH(buffer) (sizeof(buffer) - 1)
@@ -169,6 +201,14 @@ static const BridgeSetting kSettings[] = {
     "while the server above is an IP address.",
     FieldType::Text, false, MAX_LENGTH(mqttTlsName), 0, 0},
    "", mqttTlsName, kNotSealed, NULL},
+
+  {&kOta,
+   {kOtaPassword, "Update password",
+    "At least 8 characters; best a long random one, since nothing slows down guessing it. The tool that flashes "
+    "gives it with its --auth option (espota.py, or upload_flags in platformio.ini). It takes effect when the "
+    "bridge restarts, which it does after saving.",
+    FieldType::Password, false, MAX_LENGTH(otaPassword), 0, 0},
+   "", otaPassword, kSealed, NULL},
 };
 
 // The stored form of the longest sealed setting, with its terminating zero
@@ -177,6 +217,11 @@ static const size_t kStoredSize =
 
 static bool plainSecretsInFile = false;
 static bool unreadableSecrets = false;
+
+// The key a sealed setting is sealed with.
+static const char* sealPurpose(const BridgeSetting& setting){
+  return strcmp(setting.field.name, kOtaPassword) == 0 ? kOtaSealPurpose : kSealPurpose;
+}
 
 size_t settingCount(){
   return sizeof(kSettings) / sizeof(kSettings[0]);
@@ -229,13 +274,20 @@ static void loadSealed(const BridgeSetting& setting, JsonDocument& json){
   if (stored != NULL)
   {
     bool opened = deviceCryptoWorks() &&
-                  portal::unsealText(deviceCrypto(), kSealPurpose, setting.field.name, stored,
+                  portal::unsealText(deviceCrypto(), sealPurpose(setting), setting.field.name, stored,
                                      setting.field.maxLength, setting.value, setting.field.maxLength + 1);
     if (!opened)
     {
       trc(F("A sealed setting can't be read on this board"));
       setting.value[0] = 0;
-      unreadableSecrets = true;
+      if (strcmp(setting.field.name, kOtaPassword) == 0)
+      {
+        unreadableUpdatePassword = true;
+      }
+      else
+      {
+        unreadableSecrets = true;
+      }
     }
     return;
   }
@@ -255,8 +307,9 @@ void loadSettings(){
   }
   plainSecretsInFile = false;
   unreadableSecrets = false;
+  unreadableUpdatePassword = false;
 
-  if (!SPIFFS.begin(true))
+  if (!mountFlashFiles())
   {
     trc(F("failed to mount FS"));
     return;
@@ -302,6 +355,13 @@ void loadSettings(){
 }
 
 bool saveSettings(const NewSettings& next){
+  // An update password that can't be read is not written back as "none", which a save from another page would
+  // do: updates over Wi-Fi would be open from the next start. The Updates page takes a new one.
+  if (unreadableUpdatePassword && next.value(kOtaPassword)[0] == 0)
+  {
+    trc(F("The update password can't be read: settings not saved without a new one"));
+    return false;
+  }
   JsonDocument json;
   for (const BridgeSetting& setting : kSettings)
   {
@@ -314,7 +374,7 @@ bool saveSettings(const NewSettings& next){
     char key[48];
     char stored[kStoredSize];
     sealedKey(setting, key, sizeof(key));
-    if (!deviceCryptoWorks() || !portal::sealText(deviceCrypto(), kSealPurpose, setting.field.name, value,
+    if (!deviceCryptoWorks() || !portal::sealText(deviceCrypto(), sealPurpose(setting), setting.field.name, value,
                                                   setting.field.maxLength, stored, sizeof(stored)))
     {
       // Never as plain text instead
@@ -325,26 +385,10 @@ bool saveSettings(const NewSettings& next){
     json[String(key)] = String(stored);
   }
 
-  File file = SPIFFS.open(kTempFile, "w");
-  if (!file)
-  {
-    trc(F("failed to open config file for writing"));
-    return false;
-  }
-  size_t written = serializeJson(json, file);
-  file.close();
-  if (written == 0 || written != measureJson(json))
+  if (!saveJsonFile(kConfigFile, kTempFile, json))
   {
     trc(F("failed to write the config file"));
-    SPIFFS.remove(kTempFile);
     return false;
-  }
-  // From here on the new settings are the saved ones: should the rename fail, the next start picks up the
-  // temporary file.
-  SPIFFS.remove(kConfigFile);
-  if (!SPIFFS.rename(kTempFile, kConfigFile))
-  {
-    trc(F("Can't rename the config file"));
   }
   plainSecretsInFile = false;
   unreadableSecrets = false;
@@ -373,4 +417,8 @@ bool sealStoredSecrets(){
 
 bool settingsHaveUnreadableSecrets(){
   return unreadableSecrets;
+}
+
+bool updatePasswordUnreadable(){
+  return unreadableUpdatePassword;
 }

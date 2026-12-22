@@ -4,6 +4,8 @@
 //             form, so a new board is set up in one go
 //   Wi-Fi     the network to join
 //   MQTT ...  one page per page of settings in BridgeSettings.cpp
+//   Zones     which zones are broadcast, and as what
+//   Users     who may send commands with a one-time code instead of a panel code (UsersPage.h)
 //   Password  set or change the portal password
 // More pages: see Portal.h.
 #ifndef PORTAL_PAGES_H

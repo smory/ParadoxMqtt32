@@ -1,0 +1,7 @@
+{
+  "name": "UserCore",
+  "version": "1.0.0",
+  "description": "The bridge's users: one-time codes as authenticator apps make them (TOTP), what a user may do, the sealed record with a user's panel code and key, the check of a command's one-time code (used codes, wrong codes, the lock) and the file format. No Arduino dependencies apart from ArduinoJson, so it also builds on the computer for tests (pio test -e native).",
+  "frameworks": "*",
+  "platforms": "*"
+}

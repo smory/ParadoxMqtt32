@@ -4,6 +4,7 @@
 #include <ESPmDNS.h>
 #include <WiFi.h>
 
+#include "BridgeSettings.h"
 #include "Log.h"
 #include "Mqtt.h"
 #include "Portal.h"
@@ -12,6 +13,7 @@
 #include "WifiLink.h"
 
 WebServer HTTP(80);
+char otaPassword[65] = "";
 
 // Be the setup access point until the portal saved something (which restarts the bridge), or until nobody has
 // used the portal for a while: then restart to try the saved network again. Never returns.
@@ -79,6 +81,17 @@ void startHttpAndMdns(){
 }
 
 void setupOta(){
+  if (updatePasswordUnreadable())
+  {
+    trc(F("The saved update password can't be read: no OTA updates"));
+    OTAUpdate = 0;
+    return;
+  }
+  if (otaPassword[0] != 0)
+  {
+    // The core keeps a hash of it and answers an update's challenge with that
+    ArduinoOTA.setPassword(otaPassword);
+  }
   ArduinoOTA.setHostname(Hostname);
   ArduinoOTA.setTimeout(60*1000);
   ArduinoOTA

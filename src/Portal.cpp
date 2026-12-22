@@ -6,6 +6,7 @@
 #include <PortalText.h>
 
 #include "DeviceCrypto.h"
+#include "FlashFiles.h"
 #include "PortalAuth.h"
 #include "WifiLink.h"
 #include "main.h"
@@ -84,8 +85,13 @@ SaveResult FormPage::save(const PortalRequest& request, char* message, size_t me
       return SaveResult::Rejected;
     }
   }
+  // Stored from the last part to the first. A part's storing can still fail (the flash is full, something
+  // can't be sealed), and the form then counts as rejected, with what was stored before it left as it is. The
+  // Setup page begins with the portal password, which can't be taken back once it is set: it comes last, when
+  // the settings and the Wi-Fi network that came with it are stored. What is stored before a failure is only
+  // what the same form stores again at the next try.
   bool restart = false;
-  for (size_t i = 0; i < partCount_; i++)
+  for (size_t i = partCount_; i-- > 0;)
   {
     if (!parts_[i]->shown())
     {
@@ -318,6 +324,8 @@ static void handleSave(PortalPage& page, const PortalRequest& request){
     restartRequestedAt = millis();
   }
   sendSaved(message, result == SaveResult::SavedRestart);
+  // It can hold something that is shown this once only (a key the bridge made for a user)
+  portal::wipe(message, sizeof(message));
 }
 
 // Every request to the web server comes here.
@@ -352,6 +360,16 @@ static void handleRequest(){
   if (path == "/favicon.ico")
   {
     web->send(404, "text/plain", "");  // browsers ask for it with every page
+    return;
+  }
+  if (!flashFilesAvailable())
+  {
+    // Nothing the portal shows or saves is there, and no password can be checked. It is not an empty
+    // board: the files are left as they are, for the next start (see FlashFiles.h).
+    sendMessage(503, "Not available", portal::NoteKind::Error,
+                "The bridge couldn't open its saved settings at this start (the file system on its flash didn't "
+                "mount). The portal stays locked and the bridge is off MQTT. Restart the bridge. If it stays "
+                "like this, erase the board's flash over USB and set the bridge up again.");
     return;
   }
   if (path == "/login")

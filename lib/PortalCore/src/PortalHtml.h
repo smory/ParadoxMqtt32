@@ -89,6 +89,16 @@ void writeFormEnd(HtmlWriter& page, const char* button, const char* hint);
 // empty keeps it, and a checkbox named <name>_clear removes it.
 void writeField(HtmlWriter& page, const Field& field, const char* value, bool secretSaved);
 
+// A value that a form posts without showing it: which of a page's forms it is, or what it is about.
+void writeHidden(HtmlWriter& page, const char* name, const char* value);
+
+// Boxes to tick under one heading, side by side where there is room: writeChecksBegin(), writeCheck() for
+// each box, writeChecksEnd(). A ticked box posts kCheckboxOn under its name; one that isn't ticked posts
+// nothing.
+void writeChecksBegin(HtmlWriter& page, const char* heading);
+void writeCheck(HtmlWriter& page, const char* name, const char* label, bool on);
+void writeChecksEnd(HtmlWriter& page);
+
 // A list of label and value pairs.
 void writeFactsBegin(HtmlWriter& page);
 void writeFact(HtmlWriter& page, const char* label, const char* value);

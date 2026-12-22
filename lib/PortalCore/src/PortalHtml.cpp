@@ -40,6 +40,7 @@ button.main{background:var(--accent);border-color:var(--accent);color:var(--on-a
 .check{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.9rem}
 .check input{width:20px;min-height:20px;flex-shrink:0}
 .field>.check{margin-top:0;font-weight:600}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:0 12px}
 .zone{display:flex;align-items:center;gap:12px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
 .zone .check{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}
 .zone select{width:auto;flex-shrink:0}
@@ -306,6 +307,23 @@ void writeField(HtmlWriter& page, const Field& field, const char* value, bool se
   }
   page.raw(field.required ? " required>" : ">");
   writeFieldClose(page, field.help);
+}
+
+void writeHidden(HtmlWriter& page, const char* name, const char* value) {
+  page.raw("<input type=\"hidden\" name=\"").text(name).raw("\" value=\"").text(value).raw("\">");
+}
+
+void writeChecksBegin(HtmlWriter& page, const char* heading) {
+  page.raw("<div class=\"field\"><span>").text(heading).raw("</span><div class=\"checks\">");
+}
+
+void writeCheck(HtmlWriter& page, const char* name, const char* label, bool on) {
+  page.raw("<label class=\"check\"><input type=\"checkbox\" name=\"").text(name).raw("\" value=\"");
+  page.raw(kCheckboxOn).raw(on ? "\" checked>" : "\">").text(label).raw("</label>");
+}
+
+void writeChecksEnd(HtmlWriter& page) {
+  page.raw("</div></div>");
 }
 
 void writeFactsBegin(HtmlWriter& page) {

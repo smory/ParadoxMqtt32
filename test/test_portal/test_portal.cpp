@@ -848,6 +848,36 @@ static void test_checkbox_field() {
   TEST_ASSERT_FALSE(contains(html, "checked"));
 }
 
+static void test_hidden_field() {
+  std::string html;
+  portal::HtmlWriter page(collect, &html);
+  portal::writeHidden(page, "form", "add");
+  portal::writeHidden(page, "user", "a\"><b>");
+  page.flush();
+  TEST_ASSERT_TRUE(contains(html, "<input type=\"hidden\" name=\"form\" value=\"add\">"));
+  // A value can't end its attribute
+  TEST_ASSERT_TRUE(contains(html, "name=\"user\" value=\"a&quot;&gt;&lt;b&gt;\">"));
+  TEST_ASSERT_FALSE(contains(html, "<b>"));
+}
+
+static void test_checks() {
+  std::string html;
+  portal::HtmlWriter page(collect, &html);
+  portal::writeChecksBegin(page, "May <do>");
+  portal::writeCheck(page, "may0", "Disarm", true);
+  portal::writeCheck(page, "may1", "Arm & more", false);
+  portal::writeChecksEnd(page);
+  page.flush();
+  TEST_ASSERT_TRUE(contains(html, "<div class=\"field\"><span>May &lt;do&gt;</span><div class=\"checks\">"));
+  TEST_ASSERT_TRUE(
+      contains(html, "<label class=\"check\"><input type=\"checkbox\" name=\"may0\" value=\"1\" checked>Disarm</label>"));
+  TEST_ASSERT_TRUE(contains(html, "name=\"may1\" value=\"1\">Arm &amp; more</label>"));
+  TEST_ASSERT_TRUE(contains(html, "</label></div></div>"));
+  TEST_ASSERT_FALSE(contains(html, "style="));
+  // The style sheet lays them out
+  TEST_ASSERT_TRUE(contains(portal::kStyleSheet, ".checks{"));
+}
+
 static void test_certificates_field() {
   std::string html;
   portal::HtmlWriter page(collect, &html);
@@ -1024,6 +1054,8 @@ int main() {
   RUN_TEST(test_check_certificates_field);
   RUN_TEST(test_tidy_pem);
   RUN_TEST(test_checkbox_field);
+  RUN_TEST(test_hidden_field);
+  RUN_TEST(test_checks);
   RUN_TEST(test_certificates_field);
   RUN_TEST(test_sealed_text_round_trip);
   RUN_TEST(test_sealed_text_hides_the_length);

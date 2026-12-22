@@ -87,6 +87,15 @@ void writeWifiNetworkForNextStart(){
   nextNetwork = NULL;
 }
 
+void forgetWifiNetworkForNextStart(){
+  if (nextNetwork != NULL)
+  {
+    portal::wipe(nextNetwork, sizeof(*nextNetwork));
+    delete nextNetwork;
+    nextNetwork = NULL;
+  }
+}
+
 void startSetupAccessPoint(){
   // Stop trying to join the saved network: while the radio hops channels looking for it, the access point
   // answers badly. The station side stays on (idle) for the search for networks.
