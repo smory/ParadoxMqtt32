@@ -15,7 +15,7 @@ using zonecore::SensorKind;
 
 static void test_sensor_kind_numbers_never_change() {
   // They are in /zoneconfig.json on the boards
-  TEST_ASSERT_EQUAL(0, static_cast<int>(SensorKind::Auto));
+  TEST_ASSERT_EQUAL(0, static_cast<int>(SensorKind::NotSpecified));
   TEST_ASSERT_EQUAL(1, static_cast<int>(SensorKind::Motion));
   TEST_ASSERT_EQUAL(2, static_cast<int>(SensorKind::Door));
   TEST_ASSERT_EQUAL(3, static_cast<int>(SensorKind::Window));
@@ -23,7 +23,7 @@ static void test_sensor_kind_numbers_never_change() {
 }
 
 static void test_sensor_kind_names() {
-  TEST_ASSERT_EQUAL_STRING("Auto", zonecore::sensorKindName(SensorKind::Auto));
+  TEST_ASSERT_EQUAL_STRING("Not specified", zonecore::sensorKindName(SensorKind::NotSpecified));
   TEST_ASSERT_EQUAL_STRING("Motion", zonecore::sensorKindName(SensorKind::Motion));
   TEST_ASSERT_EQUAL_STRING("Door", zonecore::sensorKindName(SensorKind::Door));
   TEST_ASSERT_EQUAL_STRING("Window", zonecore::sensorKindName(SensorKind::Window));
@@ -32,9 +32,9 @@ static void test_sensor_kind_names() {
 }
 
 static void test_sensor_device_class() {
-  // Auto goes by the zone type, if that tells
-  TEST_ASSERT_EQUAL_STRING("smoke", zonecore::sensorDeviceClass(SensorKind::Auto, "smoke"));
-  TEST_ASSERT_NULL(zonecore::sensorDeviceClass(SensorKind::Auto, NULL));
+  // Not specified: by the zone type, if that tells
+  TEST_ASSERT_EQUAL_STRING("smoke", zonecore::sensorDeviceClass(SensorKind::NotSpecified, "smoke"));
+  TEST_ASSERT_NULL(zonecore::sensorDeviceClass(SensorKind::NotSpecified, NULL));
   // A chosen kind counts, whatever the zone type says
   TEST_ASSERT_EQUAL_STRING("motion", zonecore::sensorDeviceClass(SensorKind::Motion, NULL));
   TEST_ASSERT_EQUAL_STRING("door", zonecore::sensorDeviceClass(SensorKind::Door, "smoke"));
@@ -46,13 +46,13 @@ static void test_sensor_device_class() {
 static void test_parse_sensor_kind() {
   SensorKind kind = SensorKind::Door;
   TEST_ASSERT_TRUE(zonecore::parseSensorKind("0", &kind));
-  TEST_ASSERT_TRUE(kind == SensorKind::Auto);
+  TEST_ASSERT_TRUE(kind == SensorKind::NotSpecified);
   TEST_ASSERT_TRUE(zonecore::parseSensorKind("4", &kind));
   TEST_ASSERT_TRUE(kind == SensorKind::Other);
   TEST_ASSERT_TRUE(zonecore::parseSensorKind("03", &kind));
   TEST_ASSERT_TRUE(kind == SensorKind::Window);
 
-  // Anything else isn't a kind, and leaves the kind as it was: no value turns into Auto by mistake
+  // Anything else isn't a kind, and leaves the kind as it was: no value turns into "not specified" by mistake
   const char* const bad[] = {"", "5", "99999999999999999999", "-1", "1.5", " 1", "1 ", "motion", "0x1"};
   for (const char* text : bad) {
     kind = SensorKind::Door;
@@ -82,7 +82,7 @@ static void test_default_settings_change_nothing() {
   zonecore::Settings settings = zonecore::defaultSettings();
   for (int i = 0; i < paradox::kZoneCount; i++) {
     TEST_ASSERT_TRUE(settings.broadcast[i]);
-    TEST_ASSERT_TRUE(settings.kind[i] == SensorKind::Auto);
+    TEST_ASSERT_TRUE(settings.kind[i] == SensorKind::NotSpecified);
   }
   TEST_ASSERT_TRUE(settings.attributes.label);
   TEST_ASSERT_TRUE(settings.attributes.zoneType);

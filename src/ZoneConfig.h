@@ -31,8 +31,8 @@ bool zoneBroadcastEnabled(int zone);
 // HomeKit zone topic leave the label out as well.
 bool zoneLabelsPublished();
 
-// The zone's Home Assistant device class: from its sensor kind, and for Auto from the panel's zone type. NULL
-// for none.
+// The zone's Home Assistant device class: from its sensor kind, and while that isn't specified from the panel's
+// zone type. NULL for none.
 const char* zoneDeviceClass(int zone);
 
 #endif

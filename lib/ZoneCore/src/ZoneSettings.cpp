@@ -11,7 +11,7 @@ struct KindInfo {
 
 // In the order of SensorKind's numbers
 const KindInfo kKinds[] = {
-    {"Auto", NULL},
+    {"Not specified", NULL},
     {"Motion", "motion"},
     {"Door", "door"},
     {"Window", "window"},
@@ -32,7 +32,7 @@ const char* sensorKindName(SensorKind kind) {
 }
 
 const char* sensorDeviceClass(SensorKind kind, const char* zoneTypeClass) {
-  if (kind == SensorKind::Auto) {
+  if (kind == SensorKind::NotSpecified) {
     return zoneTypeClass;
   }
   size_t index = static_cast<size_t>(kind);
@@ -61,7 +61,7 @@ Settings defaultSettings() {
   Settings settings;
   for (int i = 0; i < paradox::kZoneCount; i++) {
     settings.broadcast[i] = true;
-    settings.kind[i] = SensorKind::Auto;
+    settings.kind[i] = SensorKind::NotSpecified;
   }
   settings.attributes = {true, true, true};
   return settings;
@@ -79,7 +79,7 @@ void settingsToJson(const Settings& settings, JsonDocument& json) {
     if (!settings.broadcast[i]) {
       off.add(i + 1);
     }
-    if (settings.kind[i] != SensorKind::Auto) {
+    if (settings.kind[i] != SensorKind::NotSpecified) {
       JsonArray entry = kinds.add<JsonArray>();
       entry.add(i + 1);
       entry.add(static_cast<int>(settings.kind[i]));

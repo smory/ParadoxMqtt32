@@ -19,7 +19,9 @@ namespace zonecore {
 // The numbers are saved in /zoneconfig.json and posted by the portal's form: add a new kind before Count, and
 // never change a number.
 enum class SensorKind : uint8_t {
-  Auto = 0,  // the device class the panel's zone type implies, if any
+  // Nobody said what the sensor is. The zone then gets the device class its zone type on the panel implies, if
+  // any: that tells for fire, gas, heat, water, freeze and panic zones, never for motion sensors, doors or windows.
+  NotSpecified = 0,
   Motion = 1,
   Door = 2,
   Window = 3,
@@ -27,11 +29,11 @@ enum class SensorKind : uint8_t {
   Count,
 };
 
-// The kind's name for the portal: "Auto", "Motion" ... NULL for Count and beyond.
+// The kind's name for the portal: "Not specified", "Motion" ... NULL for Count and beyond.
 const char* sensorKindName(SensorKind kind);
 
 // The Home Assistant device class of a zone of this kind, NULL for none. zoneTypeClass: the class the panel's
-// zone type implies (paradox::zoneDeviceClass), which Auto uses; may be NULL.
+// zone type implies (paradox::zoneDeviceClass), which a kind that isn't specified uses; may be NULL.
 const char* sensorDeviceClass(SensorKind kind, const char* zoneTypeClass);
 
 // Read a kind from its number as the portal's form posts it ("0" to "4", digits only). False for anything else;
@@ -46,12 +48,12 @@ struct Settings {
   hass::ZoneAttributeSelection attributes;
 };
 
-// Every zone broadcast, every kind Auto, every attribute published: how the bridge worked before it had these
+// Every zone broadcast, no kind specified, every attribute published: how the bridge worked before it had these
 // settings.
 Settings defaultSettings();
 
 // As JSON: {"attr":[1,1,1],"off":[3,7],"kind":[[2,1],[5,3]]}. "attr": the label, the zone type, the zone type's
-// name. "off": the zones that aren't broadcast. "kind": zone and kind, for the zones whose kind isn't Auto.
+// name. "off": the zones that aren't broadcast. "kind": zone and kind, for the zones whose kind is specified.
 void settingsToJson(const Settings& settings, JsonDocument& json);
 
 // The defaults, with what the JSON says on top. What it doesn't say, or says about a zone or a kind that doesn't

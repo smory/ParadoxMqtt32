@@ -691,7 +691,7 @@ static void test_status_page_with_two_brokers() {
 }
 
 static void test_zone_row() {
-  static const char* const kinds[] = {"Auto", "Motion", "Door"};
+  static const char* const kinds[] = {"Not specified", "Motion", "Door"};
   portal::ZoneRow row = {3, "Zone <A>", true, kinds, 3, 1};
   std::string html;
   portal::HtmlWriter page(collect, &html);
@@ -701,7 +701,7 @@ static void test_zone_row() {
   TEST_ASSERT_TRUE(contains(html, "<b>Zone 3</b> Zone &lt;A&gt;</span>"));
   TEST_ASSERT_TRUE(contains(html, "<input type=\"checkbox\" name=\"zone3\" value=\"1\" checked>"));
   TEST_ASSERT_TRUE(contains(html, "<select name=\"kind3\" aria-label=\"Sensor kind of zone 3\">"));
-  TEST_ASSERT_TRUE(contains(html, "<option value=\"0\">Auto</option>"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"0\">Not specified</option>"));
   TEST_ASSERT_TRUE(contains(html, "<option value=\"1\" selected>Motion</option>"));
   TEST_ASSERT_TRUE(contains(html, "<option value=\"2\">Door</option>"));
   TEST_ASSERT_FALSE(contains(html, "<A>"));
@@ -714,7 +714,7 @@ static void test_zone_row() {
   page.flush();
   TEST_ASSERT_TRUE(contains(html, "<input type=\"checkbox\" name=\"zone12\" value=\"1\">"));
   TEST_ASSERT_TRUE(contains(html, "<span><b>Zone 12</b></span>"));
-  TEST_ASSERT_TRUE(contains(html, "<option value=\"0\" selected>Auto</option>"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"0\" selected>Not specified</option>"));
   other.label = NULL;
   html.clear();
   portal::writeZoneRow(page, other);

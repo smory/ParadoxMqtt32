@@ -112,9 +112,11 @@ its label once it has opened or closed for the first time, and after a restart t
   (its last state and its attributes) and removes the zone from Home Assistant. Tick it again and the zone is
   announced again, with the state the bridge last saw (it keeps following a zone that is switched off). A zone
   that hasn't opened or closed since the bridge started shows as unknown until it does.
-- **Set its sensor kind** (Auto, Motion, Door, Window, Other), which sets the Home Assistant `device_class` so the
-  right icon shows. Auto uses the class the panel's zone type implies, if any. The panel's zone type describes how
-  a zone arms, not what the sensor is, so this can't be read from the panel.
+- **Set its sensor kind** (Not specified, Motion, Door, Window, Other), which sets the Home Assistant
+  `device_class` so the right icon shows. The panel's zone type describes how a zone arms, not what the sensor is,
+  so the kind can't be read from the panel: it is not specified until you choose it. A zone whose kind isn't
+  specified gets the class its zone type implies, if any (that tells for fire, gas, heat, water, freeze and panic
+  zones only). Other means no class at all.
 
 The card below the list chooses which attributes are published with every zone: the **label**, the **zone type**
 (the panel's number) and the **zone type name**. An attribute that is unticked is also removed from what the broker
@@ -278,7 +280,7 @@ the model shows as "Paradox panel". The device has:
   uses the panel's sleep mode and shows as armed night. The exit delay shows as arming.
 - **Zone N** (binary sensor) for each zone the panel uses, unless it is switched off on the **Zones** page (see
   [The Zones page](#the-zones-page)). Its Home Assistant icon follows the sensor kind set on that page, or the
-  panel's zone type when that is left on Auto (fire, gas, heat, water, freeze, panic and hold-up zones get a
+  panel's zone type while that isn't specified (fire, gas, heat, water, freeze, panic and hold-up zones get a
   matching class). Once the zone has sent an event, its label from the panel shows as the attribute `label`, and
   its type as `zone_type` (the panel's number) and `zone_type_friendly` (Paradox's name for it). Each of these
   three can be switched off for all zones on the Zones page. The type name says in which arm modes the zone is

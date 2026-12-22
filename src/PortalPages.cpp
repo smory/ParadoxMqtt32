@@ -580,7 +580,8 @@ class ZonesPart : public FormPart {
     portal::writeCardBegin(page, "Zones",
                            "A ticked zone is broadcast over MQTT and shown in Home Assistant. Untick it to stop "
                            "both. The list next to it says what kind of sensor the zone is, which sets its icon "
-                           "in Home Assistant: Auto goes by the panel's zone type.");
+                           "in Home Assistant. The panel doesn't know that, so it is not specified until you "
+                           "choose it.");
     if (!zoneDefinitionsKnown())
     {
       portal::writeNote(page, portal::NoteKind::Info,
