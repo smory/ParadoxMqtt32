@@ -9,6 +9,7 @@
 //   ZoneState      each zone's state and label from the events, and the zone topics published from them
 //   PanelInfo      panel model and firmware (from the login handshake, cached in /panel.json)
 //   CommandHandler messages on the in topic
+//   BridgeUsers    the bridge's users (/users.json): commands with a one-time code instead of a panel code
 //   Discovery      Home Assistant MQTT discovery
 //   Mqtt           broker connections (unencrypted and over TLS) and publishing
 //   BrokerCertificate  the certificates the encrypted broker's is checked against
@@ -21,6 +22,7 @@
 //   lib/PortalCore       the portal's logic and HTML, without Arduino (unit tested too)
 //   lib/MqttCore         the logic of the broker connections, without Arduino (unit tested too)
 //   lib/ZoneCore         the zone settings and learned labels with their file formats (unit tested too)
+//   lib/UserCore         one-time codes (TOTP), the users and the check of a command's code (unit tested too)
 #include <ArduinoOTA.h>
 #include <SimpleTimer.h>
 #include <WiFi.h>
@@ -29,6 +31,7 @@
 #include "main.h"
 #include "ArmState.h"
 #include "BridgeSettings.h"
+#include "BridgeUsers.h"
 #include "CommandHandler.h"
 #include "DeviceCrypto.h"
 #include "Discovery.h"
@@ -110,6 +113,7 @@ void setup() {
   loadZoneConfig();
   loadZoneLabels();
   loadPanelInfo();
+  loadUsers();
 
   mqttBegin(onMqttMessage);
   onMqttConnected = onBrokerConnected;
@@ -144,6 +148,18 @@ void setup() {
   if (settingsHaveUnreadableSecrets())
   {
     sendMQTT(root_topicStatus, "{\"status\":\"A saved MQTT login can't be read on this board\"}", false);
+  }
+
+  if (usersFileUnreadable())
+  {
+    // Neither the users nor whether commands with a panel code were switched off are known
+    sendMQTT(root_topicStatus,
+             "{\"status\":\"The saved users can't be read: no command runs until the portal's Users page is saved\"}",
+             false);
+  }
+  else if (unreadableUserCount() > 0)
+  {
+    sendMQTT(root_topicStatus, "{\"status\":\"A saved user can't be read on this board\"}", false);
   }
 
   // On the network, with OTA updates running: keep this firmware (see verifyRollbackLater)

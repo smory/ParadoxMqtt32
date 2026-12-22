@@ -53,6 +53,19 @@
 #define PasswordHashMinRounds 5000
 #define PasswordHashMaxRounds 200000
 
+// Commands of the bridge's users carry a one-time code of an authenticator app (see BridgeUsers.h). A new code
+// comes every 30 seconds. Besides the current one the bridge accepts this many older and this many newer codes,
+// for the time a command travels and for a phone's clock that is off a little. Every code more that counts is
+// one more that a guess can hit: with one older and one newer, 3 of 1,000,000.
+#define UserOtpStepsBack 1
+#define UserOtpStepsAhead 1
+// Wrong codes lock a user: this many of them within the window lock the user for UserLockSeconds. A right code
+// ends the count. So guessing a user's code gets at most UserOtpAttempts - 1 tries per window for good, here
+// 96 a day; each has the chance above.
+#define UserOtpAttempts 5
+#define UserOtpAttemptWindowSeconds 3600
+#define UserLockSeconds 10800          // 3 hours; counted in the bridge's running time, not by the clock
+
 // MQTT connection tries while a broker can't be reached. A try blocks the bridge for seconds (the panel's bytes
 // wait in the receive buffer meanwhile), so a connection that keeps failing is tried less often. The times count
 // from the end of a try.
