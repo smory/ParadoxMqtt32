@@ -72,7 +72,9 @@ fails.
 pio test -e native # unit tests for the libraries in lib/, on this computer
 ```
 
-Check changes by running the tests, building both envs and testing on the device. Tests use made‑up frames, codes and
+Check changes by running the tests, building both envs and testing on the device. For the device there are helpers in
+`scripts/device` (its `README.md`): a client for the portal, commands with a one-time code or the test panel code, and a
+watcher for what the bridge answers. They take the addresses from `~/.paradox-dev/device.env` and print no secret. Tests use made‑up frames, codes and
 keys only (see Security): the key in `test/test_users` is the RFCs' published test key.
 
 ## Security and privacy
@@ -89,6 +91,9 @@ keys only (see Security): the key in `test/test_users` is the RFCs' published te
     that alarm user at any time.
   - `.paradox-test-user-name` and `.paradox-test-user-totp-secret`: the name and the authenticator key (Base32) of the bridge
     user for testing commands with a one-time code (the portal's Users page).
+  - Not secrets, but of this installation and so kept there too: `device.env` (where the bridge and the broker are, for
+    `scripts/device`), `broker-ca.pem` (what the broker's certificate is checked against) and `state/` (what those
+    scripts keep between calls).
 - Never read, print or log secrets. Pass them through the shell only (for example `-P "$PW"`, or a payload piped into `mosquitto_pub -s`).
   A one-time code computed from the test key is passed the same way, never printed.
   Never subscribe to `<Hostname>/in`: it echoes the code. Never ask for or use the user's own alarm code.

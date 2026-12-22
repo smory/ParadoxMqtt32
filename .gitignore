@@ -5,6 +5,9 @@
 .vscode/ipch
 .vscode/settings.json
 
+# Left by Python when the scripts in scripts/device run
+__pycache__/
+
 # Local files, never commit (see AGENTS.md)
 LOCAL-SETUP.md
 SESSION-NOTES.md
