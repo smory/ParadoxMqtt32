@@ -12,6 +12,7 @@
 #include "PanelInfo.h"
 #include "Portal.h"
 #include "PortalAuth.h"
+#include "UsersPage.h"
 #include "WifiLink.h"
 #include "ZoneConfig.h"
 #include "ZoneState.h"
@@ -718,5 +719,6 @@ void startPortal(WebServer& server){
     addPortalPage(&(new SettingsPage(settingPageAt(i)))->page);
   }
   addPortalPage(&zonesPage);
+  addPortalPage(usersPage());
   addPortalPage(&passwordPage);
 }

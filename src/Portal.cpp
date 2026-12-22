@@ -318,6 +318,8 @@ static void handleSave(PortalPage& page, const PortalRequest& request){
     restartRequestedAt = millis();
   }
   sendSaved(message, result == SaveResult::SavedRestart);
+  // It can hold something that is shown this once only (a key the bridge made for a user)
+  portal::wipe(message, sizeof(message));
 }
 
 // Every request to the web server comes here.

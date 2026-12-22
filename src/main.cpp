@@ -14,7 +14,8 @@
 //   Mqtt           broker connections (unencrypted and over TLS) and publishing
 //   BrokerCertificate  the certificates the encrypted broker's is checked against
 //   BridgeSettings settings the portal shows and /config.json keeps (MQTT brokers; logins sealed)
-//   Portal         the web portal: lock, pages and forms (PortalPages: its own pages; PortalAuth: its password)
+//   Portal         the web portal: lock, pages and forms (PortalPages: its own pages; PortalAuth: its password;
+//                  UsersPage: the page of the bridge's users)
 //   DeviceCrypto   keys bound to this board, for what is kept secret on the flash
 //   WifiLink       saved Wi-Fi network, setup access point, search for networks
 //   NetworkSetup   start-up of Wi-Fi and MQTT, HTTP/mDNS, OTA
