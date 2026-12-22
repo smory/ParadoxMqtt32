@@ -53,6 +53,18 @@
 #define PasswordHashMinRounds 5000
 #define PasswordHashMaxRounds 200000
 
+// A browser that starts an HTTPS connection has this long to finish the TLS handshake. The bridge goes on with
+// its other work while it waits for the browser; only the handshake's own arithmetic holds it up (about half a
+// second with an elliptic-curve key, more with an RSA key).
+#define PortalTlsHandshakeTimeoutMs 8000
+// ...and this long to take a piece of a page that the bridge sends. While the bridge waits for that, it looks
+// every PortalTlsWaitSliceMs whether the browser has taken some.
+#define PortalTlsWriteTimeoutMs 5000
+#define PortalTlsWaitSliceMs 50
+// TLS sessions the bridge remembers, so that a browser's next connections (a page's style sheet, the next
+// page) need no full handshake again
+#define PortalTlsSessions 6
+
 // MQTT connection tries while a broker can't be reached. A try blocks the bridge for seconds (the panel's bytes
 // wait in the receive buffer meanwhile), so a connection that keeps failing is tried less often. The times count
 // from the end of a try.
