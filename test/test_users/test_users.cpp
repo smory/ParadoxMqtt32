@@ -978,6 +978,39 @@ static void test_otp_of_a_user_added_again() {
   TEST_ASSERT_TRUE(bridge.check("anna", annasCode(kNow + 30), kArm, kNow + 30).result == OtpResult::Accepted);
 }
 
+static void test_otp_of_a_user_added_when_the_users_were_gone() {
+  // The bridge starts without users (their file is gone, or can't be read), but its flash still knows the
+  // newest step a code was accepted for. The step is set before any user exists.
+  FakeCrypto crypto;
+  FakeUsedSteps used;
+  Users users;
+  uint32_t kept = usercore::otpStep(kNow);
+  used.kept = kept;
+  users.setUsedStep(kept);
+  // anna is added again, with the key she had
+  TEST_ASSERT_TRUE(users.add(crypto, "anna", kAll, secretOf("1234", kRfcKey, sizeof(kRfcKey))));
+  // Her codes up to that step stay used, also with the clock set back to their time
+  TEST_ASSERT_TRUE(users.checkOtp(crypto, used, kLimits, "anna", annasCode(kNow).c_str(), kArm, kNow, 10).result ==
+                   OtpResult::Used);
+  uint64_t before = kNow - 3600;
+  TEST_ASSERT_TRUE(users.checkOtp(crypto, used, kLimits, "anna", annasCode(before).c_str(), kArm, before, 20)
+                       .result == OtpResult::Used);
+  // ...and the newer step in the flash wasn't replaced by an older one
+  TEST_ASSERT_EQUAL(0, used.writes);
+  TEST_ASSERT_EQUAL_UINT32(kept, used.kept);
+  TEST_ASSERT_TRUE(users.checkOtp(crypto, used, kLimits, "anna", annasCode(kNow + 30).c_str(), kArm, kNow + 30, 30)
+                       .result == OtpResult::Accepted);
+
+  // The same when the users come from a file after the step was set
+  JsonDocument file;
+  users.toJson(file);
+  Users again;
+  again.setUsedStep(usercore::otpStep(kNow + 30));
+  again.fromJson(file, crypto);
+  TEST_ASSERT_TRUE(again.checkOtp(crypto, used, kLimits, "anna", annasCode(kNow + 30).c_str(), kArm, kNow + 30, 40)
+                       .result == OtpResult::Used);
+}
+
 static void test_otp_of_an_unreadable_user() {
   Bridge bridge;
   JsonDocument file;
@@ -1031,6 +1064,7 @@ int main(int, char**) {
   RUN_TEST(test_otp_used_codes_stay_used_after_a_restart);
   RUN_TEST(test_otp_of_a_clock_that_was_set_back);
   RUN_TEST(test_otp_of_a_user_added_again);
+  RUN_TEST(test_otp_of_a_user_added_when_the_users_were_gone);
   RUN_TEST(test_otp_of_an_unreadable_user);
   return UNITY_END();
 }

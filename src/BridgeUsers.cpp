@@ -86,6 +86,10 @@ void loadUsers(){
   {
     trc(F("One-time codes can't be checked"));
   }
+  // Before anything else, and whatever becomes of the file: users that are added later start from it too. A
+  // board whose users file is gone or can't be read (but whose NVS still knows the step) would otherwise take
+  // codes from before that step as new, and then write the older step over the newer one.
+  users.setUsedStep(usedStep);
 
   JsonDocument json;
   if (!SPIFFS.exists(kFile) && SPIFFS.exists(kTempFile))
@@ -118,8 +122,7 @@ void loadUsers(){
     users.setPanelCodes(false);
     return;
   }
-  users.fromJson(json, deviceCrypto());
-  users.setUsedStep(usedStep);
+  users.fromJson(json, deviceCrypto());  // every user starts from the used step set above
   trc(F("Saved users loaded"));
 }
 
