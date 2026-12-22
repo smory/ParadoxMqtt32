@@ -1,0 +1,7 @@
+{
+  "name": "UserCore",
+  "version": "1.0.0",
+  "description": "One-time codes as authenticator apps make them (TOTP with HMAC-SHA1) and their key's text form (Base32). No Arduino dependencies, so it also builds on the computer for tests (pio test -e native).",
+  "frameworks": "*",
+  "platforms": "*"
+}
