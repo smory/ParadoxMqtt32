@@ -62,6 +62,7 @@ struct Frame {
   const char* formToken;   // the session's form token; NULL while locked (then there is no Lock button)
   uint32_t lockSeconds;    // time until the portal locks, for the countdown next to the Lock button
   uint16_t reloadSeconds;  // open the portal again after this long (the bridge is restarting); 0 for never
+  const char* reloadUrl;   // ...at this address; NULL for the address the page came from
 };
 
 void writePageBegin(HtmlWriter& page, const Frame& frame);
@@ -155,6 +156,17 @@ struct BrokerView {
   bool certificateWarning;  // ...and it needs attention (it expires soon): then it is also shown at the top
 };
 
+// How the portal itself can be reached (see PortalAccess.h).
+struct AccessView {
+  bool http;                // the portal answers over HTTP; false: HTTP only leads on to HTTPS
+  bool https;               // the portal answers over HTTPS
+  bool httpsOn;             // HTTPS is switched on in the settings
+  const char* fallback;     // why HTTP answers although it is switched off; NULL when it doesn't
+  const char* certificate;  // the HTTPS certificate: whose it is and until when it is valid; NULL for none
+  const char* certificateProblem;  // a sentence about what needs attention there (it has run out, this board
+                                   // can't read it), shown at the top while HTTPS is switched on; NULL for none
+};
+
 struct StatusView {
   uint32_t uptimeSeconds;
   uint32_t freeMemory;       // bytes
@@ -167,6 +179,7 @@ struct StatusView {
   size_t brokerCount;
   const char* panelModel;    // NULL until the panel was seen
   const char* panelFirmware;
+  const AccessView* access;  // NULL to leave the portal's own box out
 };
 void writeStatus(HtmlWriter& page, const StatusView& view);
 
@@ -191,8 +204,45 @@ struct ZoneRow {
 void writeZoneRow(HtmlWriter& page, const ZoneRow& row);
 
 // After a save: what was saved, and that the portal is locked again. restarting: the bridge restarts to use the
-// new settings, and the page loads the portal again after a while.
-void writeSaved(HtmlWriter& page, const char* message, bool restarting);
+// new settings, and the page loads the portal again after a while. reopenUrl: where the portal is from now on,
+// when that is no longer the address the page came from (its way in was switched off); NULL otherwise.
+void writeSaved(HtmlWriter& page, const char* message, bool restarting, const char* reopenUrl = NULL);
+
+// ---- The HTTPS certificate (Settings page)
+
+// What the form does with the certificate: the list posts one of the values as kFieldCertificateChoice.
+enum class CertificateChoice {
+  None,  // there is none, and none is asked for
+  Keep,  // the saved one stays
+  Make,  // the bridge makes a new one, signed by itself
+  Own,   // the certificate and key the form brings
+};
+extern const char kFieldCertificateChoice[];  // "cert"
+extern const char kFieldCertificatePem[];     // "cert_pem": the user's own certificate, with those that signed it
+extern const char kFieldCertificateKey[];     // "cert_key": its private key
+
+// The posted choice. False when value is none of the list's.
+bool parseCertificateChoice(const char* value, CertificateChoice* choice);
+
+struct CertificateView {
+  bool saved;               // a certificate is saved
+  bool madeByBridge;        // ...and the bridge made it itself; false: it is the user's own
+  const char* problem;      // why the saved one can't be used; NULL or "" when it can
+  const char* names;        // the names and addresses it is made for; NULL or "" when it names none
+  const char* validity;     // from when until when: "2026-12-21 to 2029-03-25"
+  const char* fingerprint;  // its SHA-256 fingerprint, as browsers show it
+  const char* pem;          // the saved certificate as PEM text, to copy into a file; NULL to leave it out
+  const char* cantMake;     // why the bridge can't make a certificate right now; NULL when it can
+  bool unencrypted;         // the page was asked for over HTTP: a pasted key crosses the network as plain text
+  const char* chosen;       // the posted choice when a rejected form is shown again; NULL otherwise
+  const char* typedPem;     // ...and the posted certificate; NULL otherwise. Never the key.
+  size_t pemMaxLength;      // longest certificate text
+  size_t keyMaxLength;      // longest key text
+};
+
+// The certificate's box: what is saved, the list of what to do, and the fields for an own certificate and key.
+// The page never carries the saved key, and never sends a typed one back.
+void writeCertificateFields(HtmlWriter& page, const CertificateView& view);
 
 }  // namespace portal
 

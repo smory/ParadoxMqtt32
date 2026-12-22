@@ -7,7 +7,14 @@
 namespace portal {
 
 Session::Session(const SessionLimits& limits)
-    : limits_(limits), unlocked_(false), unlockedAt_(0), lastRequestAt_(0), failures_(0), waitMs_(0), waitStartedAt_(0) {
+    : limits_(limits),
+      unlocked_(false),
+      encrypted_(false),
+      unlockedAt_(0),
+      lastRequestAt_(0),
+      failures_(0),
+      waitMs_(0),
+      waitStartedAt_(0) {
   id_[0] = 0;
   formToken_[0] = 0;
 }
@@ -40,10 +47,11 @@ void Session::loginFailed(uint32_t now) {
   waitStartedAt_ = now;
 }
 
-void Session::unlock(const uint8_t* random, uint32_t now) {
+void Session::unlock(const uint8_t* random, uint32_t now, bool encrypted) {
   toHex(random, kTokenBytes, id_);
   toHex(random + kTokenBytes, kTokenBytes, formToken_);
   unlocked_ = true;
+  encrypted_ = encrypted;
   unlockedAt_ = now;
   lastRequestAt_ = now;
   failures_ = 0;
@@ -75,8 +83,8 @@ static bool tokenMatches(const char* token, const char* text) {
   return sameBytes(token, padded, kTokenLength) && length == kTokenLength;
 }
 
-bool Session::accepts(const char* id, uint32_t now) {
-  if (!unlocked(now) || id == NULL || !tokenMatches(id_, id)) {
+bool Session::accepts(const char* id, uint32_t now, bool encrypted) {
+  if (!unlocked(now) || encrypted != encrypted_ || id == NULL || !tokenMatches(id_, id)) {
     return false;
   }
   lastRequestAt_ = now;

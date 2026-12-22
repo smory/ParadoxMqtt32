@@ -58,6 +58,29 @@ bool checkboxOn(const char* value);
 // for the board's crypto library to say.
 bool looksLikeCertificates(const char* text);
 
+// What is wrong with text that should be a private key.
+enum class KeyTextProblem {
+  None,
+  NotAKey,      // not a private key in PEM form
+  Encrypted,    // a key protected by a passphrase: the bridge has no way to ask for it
+  Certificate,  // a certificate where the key belongs
+  SeveralKeys,
+};
+
+// Is text one private key in PEM form and nothing else, as openssl writes it? From a line
+// "-----BEGIN PRIVATE KEY-----", "-----BEGIN RSA PRIVATE KEY-----" or "-----BEGIN EC PRIVATE KEY-----" to the END
+// line of the same kind, with base64 lines between. A block "EC PARAMETERS" next to it is fine (openssl writes
+// one in front of an elliptic-curve key). Line ends, spaces and empty lines don't matter, as for
+// looksLikeCertificates(). Whether the base64 holds a key is for the board's crypto library to say.
+KeyTextProblem checkPrivateKeyText(const char* text);
+
+// A sentence for the user, NULL for None.
+const char* keyTextProblemText(KeyTextProblem problem);
+
+// Cut text that passed checkPrivateKeyText() down to the key's own block, in place: what stands next to it (the
+// "EC PARAMETERS" block) goes. The crypto library wants the key and nothing else.
+void keepPrivateKeyBlock(char* text);
+
 // Tidy pasted PEM text in place, as browsers and editors leave it: line ends become "\n" (none after the last
 // line), and spaces and tabs at the ends of lines and empty lines go. The text never gets longer.
 void tidyPem(char* text);

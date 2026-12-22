@@ -31,14 +31,21 @@ class Session {
   void loginFailed(uint32_t now);
 
   // Unlock for one browser. random: 2 * kTokenBytes fresh random bytes, for the session ID (the browser's cookie)
-  // and the form token. Ends an earlier unlock and forgets the wrong passwords.
-  void unlock(const uint8_t* random, uint32_t now);
+  // and the form token. Ends an earlier unlock and forgets the wrong passwords. encrypted: the browser unlocked
+  // the portal over HTTPS.
+  void unlock(const uint8_t* random, uint32_t now, bool encrypted = false);
   void lock();
   // False once a limit has passed (the session is then locked).
   bool unlocked(uint32_t now);
 
-  // True when the portal is unlocked and id is its session ID. Counts as activity: the idle time starts again.
-  bool accepts(const char* id, uint32_t now);
+  // True when the portal is unlocked, id is its session ID, and the request comes the way the portal was unlocked
+  // (encrypted: over HTTPS). Counts as activity: the idle time starts again.
+  //
+  // An unlock over HTTPS doesn't count over HTTP: browsers send that session's cookie over HTTPS only, so over
+  // HTTP it comes from someone who got hold of it some other way, or from a browser that was talked into
+  // sending it where it can be read. And the other way round, a session ID that has travelled unencrypted
+  // doesn't open the portal's encrypted side.
+  bool accepts(const char* id, uint32_t now, bool encrypted = false);
   // True when token is this session's form token. Every form carries it, so another web site can't post one
   // through the unlocked browser (cross-site request forgery).
   bool formTokenMatches(const char* token) const;
@@ -51,6 +58,7 @@ class Session {
  private:
   SessionLimits limits_;
   bool unlocked_;
+  bool encrypted_;  // unlocked over HTTPS
   uint32_t unlockedAt_;
   uint32_t lastRequestAt_;
   char id_[kTokenLength + 1];

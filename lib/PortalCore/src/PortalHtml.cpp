@@ -53,11 +53,18 @@ dl{display:grid;grid-template-columns:minmax(110px,38%) 1fr;gap:6px 12px;margin:
 dt{color:var(--muted)}
 dd{margin:0;overflow-wrap:anywhere}
 footer{padding-top:0;color:var(--muted);font-size:.8rem}
+.field+.note{margin-top:14px}
+details{margin-top:14px}
+summary{cursor:pointer;font-weight:600;font-size:.9rem}
+details textarea{margin-top:8px;color:var(--muted)}
+details small{display:block;color:var(--muted);font-size:.8rem;margin-top:4px}
 .hide{display:none}
 )css";
 
 // Works without it too: the script only adds the Show buttons of password fields, hides the network name field
-// until "Another network" is chosen, and counts down to the lock.
+// until "Another network" is chosen, hides the fields for an own certificate until that is chosen, chooses "let
+// the bridge make one" when HTTPS is ticked while there is no certificate (the box is the setting "portal_https"
+// of BridgeSettings.cpp), and counts down to the lock.
 const char kScript[] = R"js((function(){
 var d=document;
 d.documentElement.className='js';
@@ -73,6 +80,15 @@ if(net&&other){
 var f=function(){other.className=net.value==='other'?'field':'field hide';};
 net.addEventListener('change',f);
 f();
+}
+var cert=d.querySelector('select[name=cert]'),own=d.getElementById('cert-own'),tls=d.querySelector('input[name=portal_https]');
+if(cert&&own){
+var g=function(){own.className=cert.value==='own'?'':'hide';};
+cert.addEventListener('change',g);
+g();
+if(tls){
+tls.addEventListener('change',function(){if(tls.checked&&cert.value==='none'){cert.value='make';}});
+}
 }
 var out=d.getElementById('locks'),left=+d.body.getAttribute('data-lock');
 if(out&&left){
@@ -100,6 +116,12 @@ const char kWifiOther[] = "other";
 const char kWifiSsidPrefix[] = "ssid:";
 const char kFieldZonePrefix[] = "zone";
 const char kFieldZoneKindPrefix[] = "kind";
+const char kFieldCertificateChoice[] = "cert";
+const char kFieldCertificatePem[] = "cert_pem";
+const char kFieldCertificateKey[] = "cert_key";
+
+// The values of the certificate list, in the order of CertificateChoice
+static const char* const kCertificateChoices[] = {"none", "keep", "make", "own"};
 
 // ---- HtmlWriter
 
@@ -172,7 +194,8 @@ void writePageBegin(HtmlWriter& page, const Frame& frame) {
   page.raw("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
   if (frame.reloadSeconds > 0) {
-    page.raw("<meta http-equiv=\"refresh\" content=\"").number(frame.reloadSeconds).raw(";url=/\">");
+    page.raw("<meta http-equiv=\"refresh\" content=\"").number(frame.reloadSeconds).raw(";url=");
+    page.text(frame.reloadUrl != NULL ? frame.reloadUrl : "/").raw("\">");
   }
   page.raw("<title>").text(frame.title).raw(" - ").text(frame.device).raw("</title>");
   page.raw("<link rel=\"stylesheet\" href=\"/portal.css?v=").text(frame.version).raw("\">");
@@ -471,6 +494,15 @@ void writeStatus(HtmlWriter& page, const StatusView& view) {
     writeNote(page, NoteKind::Warning,
               "No MQTT connection is switched on, so the bridge has nowhere to send the alarm's messages.");
   }
+  if (view.access != NULL) {
+    const AccessView& access = *view.access;
+    if (access.fallback != NULL && access.fallback[0] != 0) {
+      writeNote(page, NoteKind::Warning, access.fallback);
+    }
+    if (access.httpsOn && access.certificateProblem != NULL && access.certificateProblem[0] != 0) {
+      writeNote(page, NoteKind::Warning, access.certificateProblem);
+    }
+  }
 
   writeCardBegin(page, "Bridge", NULL);
   writeFactsBegin(page);
@@ -495,6 +527,25 @@ void writeStatus(HtmlWriter& page, const StatusView& view) {
   writeFact(page, "Host name", view.hostName);
   writeFactsEnd(page);
   writeCardEnd(page);
+
+  if (view.access != NULL) {
+    const AccessView& access = *view.access;
+    bool fallback = access.fallback != NULL && access.fallback[0] != 0;
+    writeCardBegin(page, "Portal", NULL);
+    writeFactsBegin(page);
+    writeFact(page, "HTTP",
+              !access.http ? "Only leads on to HTTPS" : fallback ? "On, although switched off" : "On");
+    writeFact(page, "HTTPS",
+              access.https     ? "On"
+              : !access.httpsOn ? "Switched off"
+              : view.setupMode  ? "Not on the setup access point"
+                                : "Not running");
+    if (access.certificate != NULL && access.certificate[0] != 0) {
+      writeFact(page, "Certificate", access.certificate);
+    }
+    writeFactsEnd(page);
+    writeCardEnd(page);
+  }
 
   for (size_t i = 0; i < view.brokerCount; i++) {
     const BrokerView& broker = view.brokers[i];
@@ -549,7 +600,7 @@ void writeZoneRow(HtmlWriter& page, const ZoneRow& row) {
   page.raw("</select></div>");
 }
 
-void writeSaved(HtmlWriter& page, const char* message, bool restarting) {
+void writeSaved(HtmlWriter& page, const char* message, bool restarting, const char* reopenUrl) {
   writeNote(page, NoteKind::Good, message);
   if (restarting) {
     writeNote(page, NoteKind::Info,
@@ -557,7 +608,112 @@ void writeSaved(HtmlWriter& page, const char* message, bool restarting) {
               "the Wi-Fi network was changed, find the bridge on that network; if it can't join, its setup access "
               "point comes back.");
   }
+  if (reopenUrl != NULL && reopenUrl[0] != 0) {
+    page.raw("<p>The portal is locked again. From now on it is at <a href=\"").text(reopenUrl).raw("\">");
+    page.text(reopenUrl).raw("</a>.</p>");
+    return;
+  }
   page.raw("<p>The portal is locked again. <a href=\"/login\">Unlock</a></p>");
+}
+
+// ---- The HTTPS certificate
+
+bool parseCertificateChoice(const char* value, CertificateChoice* choice) {
+  for (size_t i = 0; value != NULL && i < sizeof(kCertificateChoices) / sizeof(kCertificateChoices[0]); i++) {
+    if (strcmp(value, kCertificateChoices[i]) == 0) {
+      *choice = static_cast<CertificateChoice>(i);
+      return true;
+    }
+  }
+  return false;
+}
+
+static void writeChoice(HtmlWriter& page, CertificateChoice choice, CertificateChoice chosen, const char* label) {
+  page.raw("<option value=\"").raw(kCertificateChoices[static_cast<size_t>(choice)]);
+  page.raw(choice == chosen ? "\" selected>" : "\">").raw(label).raw("</option>");
+}
+
+static bool hasText(const char* text) {
+  return text != NULL && text[0] != 0;
+}
+
+void writeCertificateFields(HtmlWriter& page, const CertificateView& view) {
+  if (view.saved && hasText(view.problem)) {
+    writeNote(page, NoteKind::Warning, view.problem);
+  }
+  writeFactsBegin(page);
+  if (!view.saved) {
+    writeFact(page, "In use", "None yet");
+  } else {
+    writeFact(page, "In use", view.madeByBridge ? "Made by the bridge (signed by itself)" : "Your own");
+    if (hasText(view.validity)) {
+      writeFact(page, "Made for",
+                hasText(view.names) ? view.names : "No name or address: browsers warn about every one");
+      writeFact(page, "Valid", view.validity);
+    }
+    if (hasText(view.fingerprint)) {
+      writeFact(page, "SHA-256 fingerprint", view.fingerprint);
+    }
+  }
+  writeFactsEnd(page);
+  if (view.saved && hasText(view.pem)) {
+    // A line break right after the tag isn't part of the text: browsers drop it
+    page.raw("<details><summary>Show the certificate</summary><textarea readonly rows=\"8\" "
+             "aria-label=\"The certificate as PEM text\">\n");
+    page.text(view.pem).raw("</textarea><small>It isn't secret. Saved as a file ending in .crt, it can be added "
+                            "to the certificates a computer trusts. Phones take only a certificate "
+                            "authority's.</small></details>");
+  }
+
+  // What the list shows as chosen: the posted choice, else what leaves everything as it is
+  CertificateChoice chosen = view.saved ? CertificateChoice::Keep : CertificateChoice::None;
+  CertificateChoice posted;
+  if (parseCertificateChoice(view.chosen, &posted) &&
+      posted != (view.saved ? CertificateChoice::None : CertificateChoice::Keep)) {
+    chosen = posted;
+  }
+  writeFieldOpen(page, "Certificate to use");
+  page.raw("<select name=\"").raw(kFieldCertificateChoice).raw("\">");
+  if (view.saved) {
+    writeChoice(page, CertificateChoice::Keep, chosen, "Keep this one");
+    writeChoice(page, CertificateChoice::Make, chosen, "A new one made by the bridge");
+  } else {
+    writeChoice(page, CertificateChoice::None, chosen, "None");
+    writeChoice(page, CertificateChoice::Make, chosen, "One made by the bridge");
+  }
+  writeChoice(page, CertificateChoice::Own, chosen, "My own certificate and key");
+  page.raw("</select><small>A certificate the bridge makes is signed by nobody but itself, so a browser warns "
+           "about it until you tell it to trust this one: compare the fingerprint it shows with the one above. A "
+           "certificate from your own certificate authority, which your devices trust, gives no warning.");
+  if (hasText(view.cantMake)) {
+    page.raw(" ").text(view.cantMake);
+  }
+  page.raw("</small></label>");
+
+  page.raw("<div id=\"cert-own\">");
+  writeFieldOpen(page, "Your certificate");
+  page.raw("<textarea name=\"").raw(kFieldCertificatePem).raw("\" maxlength=\"");
+  page.number(static_cast<long>(view.pemMaxLength));
+  page.raw("\" rows=\"8\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" "
+           "placeholder=\"-----BEGIN CERTIFICATE-----\">\n");
+  page.text(view.typedPem).raw("</textarea>");
+  writeFieldClose(page, "Only for \"My own certificate and key\". PEM text: the certificate made for this bridge "
+                        "first, then the certificates of the authorities that signed it, if there are any "
+                        "between it and the one your devices trust.");
+  if (view.unencrypted) {
+    writeNote(page, NoteKind::Warning,
+              "This page came over HTTP, so a key pasted here crosses your network unencrypted. Safer: let the "
+              "bridge make a certificate first, open the portal at its https:// address, and bring your own "
+              "certificate and key from there.");
+  }
+  writeFieldOpen(page, "Its private key");
+  page.raw("<textarea name=\"").raw(kFieldCertificateKey).raw("\" maxlength=\"");
+  page.number(static_cast<long>(view.keyMaxLength));
+  page.raw("\" rows=\"6\" autocomplete=\"off\" autocapitalize=\"none\" autocorrect=\"off\" "
+           "spellcheck=\"false\" placeholder=\"-----BEGIN PRIVATE KEY-----\"></textarea>");
+  writeFieldClose(page, "PEM text without a passphrase: an RSA key of 2048 or 3072 bits, or an elliptic-curve key "
+                        "(P-256 or P-384). The bridge keeps it sealed on this board and never shows it again.");
+  page.raw("</div>");
 }
 
 }  // namespace portal

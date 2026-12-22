@@ -9,8 +9,11 @@ namespace portal {
 const char kCheckboxOn[] = "1";
 const char kCheckboxOff[] = "0";
 
-static const char kPemBegin[] = "-----BEGIN CERTIFICATE-----";
-static const char kPemEnd[] = "-----END CERTIFICATE-----";
+// A block of PEM text runs from "-----BEGIN <label>-----" to "-----END <label>-----"
+static const char kPemBegin[] = "-----BEGIN ";
+static const char kPemEnd[] = "-----END ";
+static const char kPemDashes[] = "-----";
+static const char kLabelCertificate[] = "CERTIFICATE";
 
 bool checkboxOn(const char* value) {
   return value != NULL && strcmp(value, kCheckboxOn) == 0;
@@ -47,43 +50,173 @@ static bool nextLine(const char*& at, const char*& line, size_t& length) {
   return true;
 }
 
-static bool lineIs(const char* line, size_t length, const char* text) {
-  return length == strlen(text) && memcmp(line, text, length) == 0;
+static bool textIs(const char* text, size_t length, const char* expected) {
+  return length == strlen(expected) && memcmp(text, expected, length) == 0;
 }
 
-bool looksLikeCertificates(const char* text) {
+// True when line is `prefix`, a label and five dashes: label gets what is between.
+static bool boundaryLine(const char* line, size_t length, const char* prefix, const char*& label,
+                         size_t& labelLength) {
+  size_t prefixLength = strlen(prefix);
+  size_t dashes = strlen(kPemDashes);
+  if (length <= prefixLength + dashes || memcmp(line, prefix, prefixLength) != 0 ||
+      memcmp(line + length - dashes, kPemDashes, dashes) != 0) {
+    return false;
+  }
+  label = line + prefixLength;
+  labelLength = length - prefixLength - dashes;
+  return true;
+}
+
+// Called for every block of PEM text. headers: the block starts with header lines ("Proc-Type: 4,ENCRYPTED"),
+// as an encrypted key in the old form does. False ends the walk.
+typedef bool (*PemBlockVisitor)(void* context, const char* label, size_t labelLength, bool headers);
+
+// Walk through PEM text block by block. False when text isn't blocks of PEM and nothing else, when it has no
+// block at all, or when the visitor said so.
+static bool walkPem(const char* text, PemBlockVisitor visit, void* context) {
   const char* at = text;
   const char* line;
   size_t length;
-  size_t certificates = 0;
+  const char* label = NULL;
+  size_t labelLength = 0;
+  size_t blocks = 0;
   size_t bodyLines = 0;
+  bool headers = false;
   bool inside = false;
   while (nextLine(at, line, length)) {
     if (length == 0) {
       continue;
     }
     if (!inside) {
-      if (!lineIs(line, length, kPemBegin)) {
+      if (!boundaryLine(line, length, kPemBegin, label, labelLength)) {
         return false;
       }
       inside = true;
+      headers = false;
       bodyLines = 0;
-    } else if (lineIs(line, length, kPemEnd)) {
-      if (bodyLines == 0) {
+      continue;
+    }
+    const char* endLabel;
+    size_t endLabelLength;
+    if (boundaryLine(line, length, kPemEnd, endLabel, endLabelLength)) {
+      if (bodyLines == 0 || endLabelLength != labelLength || memcmp(endLabel, label, labelLength) != 0 ||
+          !visit(context, label, labelLength, headers)) {
         return false;
       }
       inside = false;
-      certificates++;
-    } else {
-      for (size_t i = 0; i < length; i++) {
-        if (!isBase64(line[i])) {
-          return false;
-        }
+      blocks++;
+      continue;
+    }
+    if (bodyLines == 0 && memchr(line, ':', length) != NULL) {
+      headers = true;  // "Name: value", before the base64
+      continue;
+    }
+    for (size_t i = 0; i < length; i++) {
+      if (!isBase64(line[i])) {
+        return false;
       }
-      bodyLines++;
+    }
+    bodyLines++;
+  }
+  return !inside && blocks > 0;
+}
+
+static bool certificateBlock(void* context, const char* label, size_t labelLength, bool headers) {
+  return !headers && textIs(label, labelLength, kLabelCertificate);
+}
+
+bool looksLikeCertificates(const char* text) {
+  return walkPem(text, certificateBlock, NULL);
+}
+
+namespace {
+struct KeyBlocks {
+  size_t keys;
+  KeyTextProblem problem;
+};
+}  // namespace
+
+static bool keyBlock(void* context, const char* label, size_t labelLength, bool headers) {
+  KeyBlocks& found = *static_cast<KeyBlocks*>(context);
+  if (textIs(label, labelLength, "EC PARAMETERS")) {
+    return true;
+  }
+  if (textIs(label, labelLength, kLabelCertificate)) {
+    found.problem = KeyTextProblem::Certificate;
+    return false;
+  }
+  if (textIs(label, labelLength, "ENCRYPTED PRIVATE KEY")) {
+    found.problem = KeyTextProblem::Encrypted;
+    return false;
+  }
+  if (!textIs(label, labelLength, "PRIVATE KEY") && !textIs(label, labelLength, "RSA PRIVATE KEY") &&
+      !textIs(label, labelLength, "EC PRIVATE KEY")) {
+    return false;
+  }
+  if (headers) {
+    found.problem = KeyTextProblem::Encrypted;
+    return false;
+  }
+  found.keys++;
+  return true;
+}
+
+KeyTextProblem checkPrivateKeyText(const char* text) {
+  KeyBlocks found = {0, KeyTextProblem::NotAKey};
+  if (!walkPem(text, keyBlock, &found)) {
+    return found.problem;
+  }
+  if (found.keys == 0) {
+    return KeyTextProblem::NotAKey;
+  }
+  return found.keys == 1 ? KeyTextProblem::None : KeyTextProblem::SeveralKeys;
+}
+
+void keepPrivateKeyBlock(char* text) {
+  const char* at = text;
+  const char* line;
+  size_t length;
+  const char* label;
+  size_t labelLength;
+  const char* begin = NULL;
+  const char* end = NULL;
+  while (end == NULL && nextLine(at, line, length)) {
+    static const char kKeyLabelEnd[] = "PRIVATE KEY";
+    bool boundary = boundaryLine(line, length, begin == NULL ? kPemBegin : kPemEnd, label, labelLength);
+    if (!boundary || labelLength < strlen(kKeyLabelEnd) ||
+        memcmp(label + labelLength - strlen(kKeyLabelEnd), kKeyLabelEnd, strlen(kKeyLabelEnd)) != 0) {
+      continue;
+    }
+    if (begin == NULL) {
+      begin = line;
+    } else {
+      end = line + length;
     }
   }
-  return !inside && certificates > 0;
+  if (begin == NULL || end == NULL) {
+    return;
+  }
+  size_t size = static_cast<size_t>(end - begin);
+  memmove(text, begin, size);
+  text[size] = 0;
+}
+
+const char* keyTextProblemText(KeyTextProblem problem) {
+  switch (problem) {
+    case KeyTextProblem::NotAKey:
+      return "The private key must be PEM text, from its BEGIN ... PRIVATE KEY line to its END ... PRIVATE KEY "
+             "line.";
+    case KeyTextProblem::Encrypted:
+      return "The private key is protected by a passphrase. Paste it without one (openssl pkey -in key.pem).";
+    case KeyTextProblem::Certificate:
+      return "The private key field got a certificate. Paste the key that belongs to the certificate.";
+    case KeyTextProblem::SeveralKeys:
+      return "The private key field holds more than one key. Paste only the certificate's own.";
+    case KeyTextProblem::None:
+      break;
+  }
+  return NULL;
 }
 
 void tidyPem(char* text) {

@@ -1,4 +1,5 @@
 // Tests for lib/PortalCore. They run on the computer: pio test -e native
+#include <PortalAccess.h>
 #include <PortalForm.h>
 #include <PortalHtml.h>
 #include <PortalHttp.h>
@@ -858,6 +859,391 @@ static void test_certificates_field() {
   TEST_ASSERT_TRUE(contains(html, "&lt;/textarea&gt;"));
 }
 
+// ---- How the portal is reached: HTTP, HTTPS, and the lock's tie to one of them
+
+static void test_session_stays_with_the_connection_it_was_unlocked_over() {
+  portal::Session session(kLimits);
+  // Unlocked over HTTPS: the session ID is worth nothing over HTTP
+  session.unlock(kRandom, 1000, true);
+  TEST_ASSERT_TRUE(session.accepts(kId, 2000, true));
+  TEST_ASSERT_FALSE(session.accepts(kId, 2000, false));
+  TEST_ASSERT_FALSE(session.accepts(kId, 2000));
+  TEST_ASSERT_TRUE(session.unlocked(2000));  // a try the wrong way doesn't lock the portal for its user
+  TEST_ASSERT_TRUE(session.accepts(kId, 3000, true));
+
+  // Unlocked over HTTP: the ID has travelled as plain text, it doesn't open the encrypted side
+  session.unlock(kRandom, 4000, false);
+  TEST_ASSERT_TRUE(session.accepts(kId, 5000, false));
+  TEST_ASSERT_FALSE(session.accepts(kId, 5000, true));
+
+  // A request the wrong way isn't activity: the idle time runs on
+  session.unlock(kRandom, 10000, true);
+  TEST_ASSERT_FALSE(session.accepts(kId, 10000 + kLimits.idleMs - 1, false));
+  TEST_ASSERT_FALSE(session.unlocked(10000 + kLimits.idleMs));
+}
+
+static void assertAccess(bool http, bool https, portal::AccessFallback fallback, const portal::Access& access) {
+  TEST_ASSERT_EQUAL(http, access.http);
+  TEST_ASSERT_EQUAL(https, access.https);
+  TEST_ASSERT_TRUE(fallback == access.fallback);
+}
+
+static void test_access_follows_the_settings() {
+  using portal::AccessFallback;
+  // httpOn, httpsOn, httpsReady, setupMode
+  assertAccess(true, false, AccessFallback::None, portal::resolveAccess(true, false, false, false));
+  assertAccess(true, false, AccessFallback::None, portal::resolveAccess(true, false, true, false));
+  assertAccess(true, true, AccessFallback::None, portal::resolveAccess(true, true, true, false));
+  assertAccess(false, true, AccessFallback::None, portal::resolveAccess(false, true, true, false));
+  // With HTTP on, an HTTPS that can't run is just off: nothing was opened that the settings close
+  assertAccess(true, false, AccessFallback::None, portal::resolveAccess(true, true, false, false));
+}
+
+static void test_access_never_leaves_the_portal_without_a_way_in() {
+  using portal::AccessFallback;
+  assertAccess(true, false, AccessFallback::NothingOn, portal::resolveAccess(false, false, false, false));
+  assertAccess(true, false, AccessFallback::NothingOn, portal::resolveAccess(false, false, true, false));
+  assertAccess(true, false, AccessFallback::HttpsNotReady, portal::resolveAccess(false, true, false, false));
+  // On the setup access point the portal is on HTTP, and only there, whatever the settings say
+  assertAccess(true, false, AccessFallback::SetupAccessPoint, portal::resolveAccess(false, true, true, true));
+  assertAccess(true, false, AccessFallback::SetupAccessPoint, portal::resolveAccess(false, true, false, true));
+  assertAccess(true, false, AccessFallback::None, portal::resolveAccess(true, true, true, true));
+  assertAccess(true, false, AccessFallback::NothingOn, portal::resolveAccess(false, false, true, true));
+
+  // Whatever the four are, there is a way in, and every fallback has its sentence
+  for (int bits = 0; bits < 16; bits++) {
+    portal::Access access = portal::resolveAccess(bits & 1, bits & 2, bits & 4, bits & 8);
+    TEST_ASSERT_TRUE(access.http || access.https);
+    TEST_ASSERT_TRUE((access.fallback == AccessFallback::None) == (portal::accessFallbackText(access.fallback) == NULL));
+    // A fallback only ever opens HTTP, and only when the settings switch it off
+    TEST_ASSERT_TRUE(access.fallback == AccessFallback::None || (access.http && !(bits & 1)));
+    // HTTPS never runs without being switched on and ready, and never on the setup access point
+    TEST_ASSERT_TRUE(!access.https || ((bits & 2) && (bits & 4) && !(bits & 8)));
+    // On the setup access point there is always HTTP: the way back when HTTPS has stopped working
+    TEST_ASSERT_TRUE(!(bits & 8) || access.http);
+  }
+}
+
+static portal::AccessProblem accessProblem(bool httpOn, bool httpsOn, bool certificate, bool overHttps) {
+  portal::AccessForm form = {httpOn, httpsOn, certificate, overHttps};
+  return portal::checkAccess(form);
+}
+
+static void test_access_settings_check() {
+  using portal::AccessProblem;
+  // httpOn, httpsOn, certificate after the save, the form came over HTTPS
+  TEST_ASSERT_TRUE(AccessProblem::NothingOn == accessProblem(false, false, false, false));
+  TEST_ASSERT_TRUE(AccessProblem::NothingOn == accessProblem(false, false, true, true));
+  TEST_ASSERT_TRUE(AccessProblem::HttpsNeedsCertificate == accessProblem(true, true, false, false));
+  TEST_ASSERT_TRUE(AccessProblem::HttpsNeedsCertificate == accessProblem(false, true, false, true));
+  TEST_ASSERT_TRUE(AccessProblem::None == accessProblem(true, false, false, false));
+  TEST_ASSERT_TRUE(AccessProblem::None == accessProblem(true, false, false, true));
+  TEST_ASSERT_TRUE(AccessProblem::None == accessProblem(true, true, true, false));
+  TEST_ASSERT_TRUE(AccessProblem::None == accessProblem(true, true, true, true));
+
+  // HTTPS as the only way in: only from a form that came over HTTPS, which shows that HTTPS works
+  TEST_ASSERT_TRUE(AccessProblem::HttpOffNeedsHttps == accessProblem(false, true, true, false));
+  TEST_ASSERT_TRUE(AccessProblem::None == accessProblem(false, true, true, true));
+
+  TEST_ASSERT_NULL(portal::accessProblemText(AccessProblem::None));
+  // The sentences fit the portal's message
+  const AccessProblem problems[] = {AccessProblem::NothingOn, AccessProblem::HttpsNeedsCertificate,
+                                    AccessProblem::HttpOffNeedsHttps};
+  for (AccessProblem problem : problems) {
+    TEST_ASSERT_NOT_NULL(portal::accessProblemText(problem));
+    TEST_ASSERT_TRUE(strlen(portal::accessProblemText(problem)) < 160);
+  }
+}
+
+static void test_portal_location() {
+  char url[64];
+  TEST_ASSERT_TRUE(portal::portalLocation(true, "paradox32ctl.local", "/mqtt", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("https://paradox32ctl.local/mqtt", url);
+  TEST_ASSERT_TRUE(portal::portalLocation(true, "192.168.1.20:80", "/", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("https://192.168.1.20/", url);
+  TEST_ASSERT_TRUE(portal::portalLocation(true, "[fe80::1]:80", "/login", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("https://[fe80::1]/login", url);
+  TEST_ASSERT_TRUE(portal::portalLocation(true, "paradox32CTL", NULL, url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("https://paradox32CTL/", url);
+
+  // Nothing but a page's path goes into the address: no second header, no other site
+  TEST_ASSERT_TRUE(portal::portalLocation(true, "paradox32CTL", "/a\r\nSet-Cookie: sid=1", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("https://paradox32CTL/", url);
+  TEST_ASSERT_TRUE(portal::portalLocation(true, "paradox32CTL", "/login?next=x", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("https://paradox32CTL/", url);
+  TEST_ASSERT_TRUE(portal::portalLocation(true, "paradox32CTL", "evil.example", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("https://paradox32CTL/", url);
+  TEST_ASSERT_FALSE(portal::portalLocation(true, "bridge\r\nX: y", "/", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("", url);
+  TEST_ASSERT_FALSE(portal::portalLocation(true, "evil.example/path", "/", url, sizeof(url)));
+  TEST_ASSERT_FALSE(portal::portalLocation(true, "", "/", url, sizeof(url)));
+  TEST_ASSERT_FALSE(portal::portalLocation(true, ":80", "/", url, sizeof(url)));
+  TEST_ASSERT_FALSE(portal::portalLocation(true, "[fe80::1", "/", url, sizeof(url)));
+  TEST_ASSERT_FALSE(portal::portalLocation(true, NULL, "/", url, sizeof(url)));
+  char small[16];
+  TEST_ASSERT_FALSE(portal::portalLocation(true, "paradox32ctl.local", "/", small, sizeof(small)));
+  TEST_ASSERT_EQUAL_STRING("", small);
+  // And back to HTTP, when that is the way in that stays
+  TEST_ASSERT_TRUE(portal::portalLocation(false, "paradox32ctl.local:443", "/", url, sizeof(url)));
+  TEST_ASSERT_EQUAL_STRING("http://paradox32ctl.local/", url);
+}
+
+// ---- The HTTPS certificate and its key
+
+// Made-up text in the shape of keys: nothing in it is a key
+static const char kKeyPem[] =
+    "-----BEGIN PRIVATE KEY-----\n"
+    "TUFERSBVUCBCWVRFUyBGT1IgQSBURVNUIE9OTFk6IE5PVCBBIFJFQUwgS0VZ\n"
+    "-----END PRIVATE KEY-----";
+
+static void test_private_key_text() {
+  using portal::KeyTextProblem;
+  TEST_ASSERT_TRUE(KeyTextProblem::None == portal::checkPrivateKeyText(kKeyPem));
+  TEST_ASSERT_TRUE(KeyTextProblem::None ==
+                   portal::checkPrivateKeyText("-----BEGIN RSA PRIVATE KEY-----\nQUJD\n-----END RSA PRIVATE KEY-----"));
+  // As a browser posts a text box, and as openssl writes an elliptic-curve key: with its parameters in front
+  TEST_ASSERT_TRUE(KeyTextProblem::None ==
+                   portal::checkPrivateKeyText("-----BEGIN EC PARAMETERS-----\r\nQUJD\r\n-----END EC PARAMETERS-----\r\n"
+                                               "-----BEGIN EC PRIVATE KEY-----\r\nQUJD\r\nREVG\r\n"
+                                               "-----END EC PRIVATE KEY-----\r\n"));
+
+  TEST_ASSERT_TRUE(KeyTextProblem::NotAKey == portal::checkPrivateKeyText(""));
+  TEST_ASSERT_TRUE(KeyTextProblem::NotAKey == portal::checkPrivateKeyText("QUJD"));
+  TEST_ASSERT_TRUE(KeyTextProblem::NotAKey == portal::checkPrivateKeyText("-----BEGIN PRIVATE KEY-----\nQUJD\n"));
+  TEST_ASSERT_TRUE(KeyTextProblem::NotAKey ==
+                   portal::checkPrivateKeyText("-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----"));
+  TEST_ASSERT_TRUE(KeyTextProblem::NotAKey ==
+                   portal::checkPrivateKeyText("-----BEGIN PRIVATE KEY-----\nQUJD\n-----END RSA PRIVATE KEY-----"));
+  TEST_ASSERT_TRUE(KeyTextProblem::NotAKey ==
+                   portal::checkPrivateKeyText("-----BEGIN PUBLIC KEY-----\nQUJD\n-----END PUBLIC KEY-----"));
+  TEST_ASSERT_TRUE(KeyTextProblem::NotAKey ==
+                   portal::checkPrivateKeyText("-----BEGIN EC PARAMETERS-----\nQUJD\n-----END EC PARAMETERS-----"));
+  TEST_ASSERT_TRUE(KeyTextProblem::NotAKey == portal::checkPrivateKeyText((std::string(kKeyPem) + "\nmore").c_str()));
+
+  TEST_ASSERT_TRUE(KeyTextProblem::Certificate == portal::checkPrivateKeyText(kPem));
+  TEST_ASSERT_TRUE(KeyTextProblem::SeveralKeys ==
+                   portal::checkPrivateKeyText((std::string(kKeyPem) + "\n" + kKeyPem).c_str()));
+  // Protected by a passphrase, in the new form and in the old one
+  TEST_ASSERT_TRUE(KeyTextProblem::Encrypted ==
+                   portal::checkPrivateKeyText("-----BEGIN ENCRYPTED PRIVATE KEY-----\nQUJD\n"
+                                               "-----END ENCRYPTED PRIVATE KEY-----"));
+  TEST_ASSERT_TRUE(KeyTextProblem::Encrypted ==
+                   portal::checkPrivateKeyText("-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n"
+                                               "DEK-Info: AES-256-CBC,0011223344556677\n\nQUJD\n"
+                                               "-----END RSA PRIVATE KEY-----"));
+
+  TEST_ASSERT_NULL(portal::keyTextProblemText(KeyTextProblem::None));
+  const KeyTextProblem problems[] = {KeyTextProblem::NotAKey, KeyTextProblem::Encrypted, KeyTextProblem::Certificate,
+                                     KeyTextProblem::SeveralKeys};
+  for (KeyTextProblem problem : problems) {
+    TEST_ASSERT_NOT_NULL(portal::keyTextProblemText(problem));
+    TEST_ASSERT_TRUE(strlen(portal::keyTextProblemText(problem)) < 160);  // fits the portal's message
+  }
+}
+
+static void test_keep_private_key_block() {
+  char text[] = "-----BEGIN EC PARAMETERS-----\nQUJD\n-----END EC PARAMETERS-----\n"
+                "-----BEGIN EC PRIVATE KEY-----\nREVG\nR0hJ\n-----END EC PRIVATE KEY-----";
+  portal::keepPrivateKeyBlock(text);
+  TEST_ASSERT_EQUAL_STRING("-----BEGIN EC PRIVATE KEY-----\nREVG\nR0hJ\n-----END EC PRIVATE KEY-----", text);
+
+  char alone[sizeof(kKeyPem)];
+  strcpy(alone, kKeyPem);
+  portal::keepPrivateKeyBlock(alone);
+  TEST_ASSERT_EQUAL_STRING(kKeyPem, alone);  // nothing to do
+
+  char behind[] = "-----BEGIN PRIVATE KEY-----\nQUJD\n-----END PRIVATE KEY-----\n"
+                  "-----BEGIN EC PARAMETERS-----\nREVG\n-----END EC PARAMETERS-----";
+  portal::keepPrivateKeyBlock(behind);
+  TEST_ASSERT_EQUAL_STRING("-----BEGIN PRIVATE KEY-----\nQUJD\n-----END PRIVATE KEY-----", behind);
+
+  char none[] = "no key here";
+  portal::keepPrivateKeyBlock(none);
+  TEST_ASSERT_EQUAL_STRING("no key here", none);
+}
+
+static void test_certificates_with_headers_are_not_certificates() {
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates("-----BEGIN CERTIFICATE-----\nProc-Type: 4,ENCRYPTED\n\nQUJD\n"
+                                                  "-----END CERTIFICATE-----"));
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates(kKeyPem));
+  TEST_ASSERT_FALSE(portal::looksLikeCertificates((std::string(kPem) + "\n" + kKeyPem).c_str()));
+}
+
+static void test_certificate_choice() {
+  using portal::CertificateChoice;
+  CertificateChoice choice = CertificateChoice::Own;
+  TEST_ASSERT_TRUE(portal::parseCertificateChoice("none", &choice));
+  TEST_ASSERT_TRUE(CertificateChoice::None == choice);
+  TEST_ASSERT_TRUE(portal::parseCertificateChoice("keep", &choice));
+  TEST_ASSERT_TRUE(CertificateChoice::Keep == choice);
+  TEST_ASSERT_TRUE(portal::parseCertificateChoice("make", &choice));
+  TEST_ASSERT_TRUE(CertificateChoice::Make == choice);
+  TEST_ASSERT_TRUE(portal::parseCertificateChoice("own", &choice));
+  TEST_ASSERT_TRUE(CertificateChoice::Own == choice);
+  // Anything else is no choice: a form without the list changes nothing by accident
+  TEST_ASSERT_FALSE(portal::parseCertificateChoice("", &choice));
+  TEST_ASSERT_FALSE(portal::parseCertificateChoice("Make", &choice));
+  TEST_ASSERT_FALSE(portal::parseCertificateChoice("2", &choice));
+  TEST_ASSERT_FALSE(portal::parseCertificateChoice(NULL, &choice));
+  TEST_ASSERT_TRUE(CertificateChoice::Own == choice);
+}
+
+static std::string certificateFields(const portal::CertificateView& view) {
+  std::string html;
+  portal::HtmlWriter page(collect, &html);
+  portal::writeCertificateFields(page, view);
+  page.flush();
+  return html;
+}
+
+static void test_certificate_fields_without_a_certificate() {
+  portal::CertificateView view = {};
+  view.pemMaxLength = 4096;
+  view.keyMaxLength = 2600;
+  std::string html = certificateFields(view);
+  TEST_ASSERT_TRUE(contains(html, "<dt>In use</dt><dd>None yet</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<select name=\"cert\">"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"none\" selected>None</option>"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"make\">One made by the bridge</option>"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"own\">My own certificate and key</option>"));
+  TEST_ASSERT_FALSE(contains(html, "value=\"keep\""));  // nothing to keep
+  TEST_ASSERT_FALSE(contains(html, "<details>"));
+  TEST_ASSERT_TRUE(contains(html, "<textarea name=\"cert_pem\" maxlength=\"4096\""));
+  TEST_ASSERT_TRUE(contains(html, "<textarea name=\"cert_key\" maxlength=\"2600\""));
+  TEST_ASSERT_TRUE(contains(html, "id=\"cert-own\""));
+  TEST_ASSERT_FALSE(contains(html, "class=\"note"));
+  TEST_ASSERT_FALSE(contains(html, "style="));
+
+  // The choice a rejected form made is shown again, but not one the list doesn't offer
+  view.chosen = "make";
+  TEST_ASSERT_TRUE(contains(certificateFields(view), "<option value=\"make\" selected>"));
+  view.chosen = "keep";
+  TEST_ASSERT_TRUE(contains(certificateFields(view), "<option value=\"none\" selected>"));
+  view.chosen = "nonsense";
+  TEST_ASSERT_TRUE(contains(certificateFields(view), "<option value=\"none\" selected>"));
+
+  view.cantMake = "The bridge <can't> make one now.";
+  TEST_ASSERT_TRUE(contains(certificateFields(view), "The bridge &lt;can&#39;t&gt; make one now.</small>"));
+}
+
+static void test_certificate_fields_with_a_certificate() {
+  portal::CertificateView view = {};
+  view.saved = true;
+  view.madeByBridge = true;
+  view.names = "paradox32CTL, paradox32CTL.local, 192.168.1.20";
+  view.validity = "2026-12-21 to 2029-03-25";
+  view.fingerprint = "AB:CD:EF";
+  view.pem = kPem;
+  view.pemMaxLength = 4096;
+  view.keyMaxLength = 2600;
+  std::string html = certificateFields(view);
+  TEST_ASSERT_TRUE(contains(html, "<dd>Made by the bridge (signed by itself)</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<dt>Made for</dt><dd>paradox32CTL, paradox32CTL.local, 192.168.1.20</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<dt>Valid</dt><dd>2026-12-21 to 2029-03-25</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<dt>SHA-256 fingerprint</dt><dd>AB:CD:EF</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"keep\" selected>Keep this one</option>"));
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"make\">A new one made by the bridge</option>"));
+  TEST_ASSERT_FALSE(contains(html, "value=\"none\""));
+  // The certificate itself can be copied; it isn't a field of the form
+  TEST_ASSERT_TRUE(contains(html, (std::string("<textarea readonly rows=\"8\" aria-label=\"The certificate as PEM "
+                                               "text\">\n") + kPem + "</textarea>").c_str()));
+  TEST_ASSERT_FALSE(contains(html, "class=\"note"));
+
+  view.madeByBridge = false;
+  view.names = "";
+  html = certificateFields(view);
+  TEST_ASSERT_TRUE(contains(html, "<dd>Your own</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<dd>No name or address: browsers warn about every one</dd>"));
+
+  // One that this board can't use: said first, and nothing shown that isn't known
+  view.problem = "This board can't read the certificate's key.";
+  view.validity = NULL;
+  view.fingerprint = NULL;
+  html = certificateFields(view);
+  TEST_ASSERT_TRUE(contains(html, "<p class=\"note warn\">This board can&#39;t read the certificate&#39;s key.</p>"));
+  TEST_ASSERT_FALSE(contains(html, "<dt>Valid</dt>"));
+  TEST_ASSERT_FALSE(contains(html, "<dt>SHA-256 fingerprint</dt>"));
+}
+
+static void test_certificate_fields_show_a_rejected_form_again() {
+  portal::CertificateView view = {};
+  view.saved = true;
+  view.pemMaxLength = 4096;
+  view.keyMaxLength = 2600;
+  view.chosen = "own";
+  view.typedPem = "</textarea><script>alert(1)</script>";
+  view.unencrypted = true;
+  std::string html = certificateFields(view);
+  TEST_ASSERT_TRUE(contains(html, "<option value=\"own\" selected>"));
+  TEST_ASSERT_TRUE(contains(html, "placeholder=\"-----BEGIN CERTIFICATE-----\">\n&lt;/textarea&gt;"));
+  TEST_ASSERT_FALSE(contains(html, "<script>"));
+  // The key field is always empty, and over HTTP the page says what pasting a key means
+  TEST_ASSERT_TRUE(contains(html, "placeholder=\"-----BEGIN PRIVATE KEY-----\"></textarea>"));
+  TEST_ASSERT_TRUE(contains(html, "This page came over HTTP"));
+  view.unencrypted = false;
+  TEST_ASSERT_FALSE(contains(certificateFields(view), "This page came over HTTP"));
+}
+
+static void test_status_page_shows_how_the_portal_is_reached() {
+  portal::BrokerView brokers[] = {
+      {"MQTT broker (unencrypted)", true, "broker.example", "1883", true, NULL, NULL, false},
+  };
+  portal::AccessView access = {true, false, false, NULL, NULL, NULL};
+  portal::StatusView view = {60, 150 * 1024, false, "Home", -67, "192.168.1.20", "paradox32CTL",
+                             brokers, 1, "MG5050", "4.92", &access};
+  std::string html = statusPage(view);
+  TEST_ASSERT_TRUE(contains(html, "<h2>Portal</h2>"));
+  TEST_ASSERT_TRUE(contains(html, "<dt>HTTP</dt><dd>On</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<dt>HTTPS</dt><dd>Switched off</dd>"));
+  TEST_ASSERT_FALSE(contains(html, "<dt>Certificate</dt>"));
+  TEST_ASSERT_FALSE(contains(html, "class=\"note"));
+
+  // HTTPS only
+  access = {false, true, true, NULL, "Made by the bridge, valid until 2029-03-25", NULL};
+  html = statusPage(view);
+  TEST_ASSERT_TRUE(contains(html, "<dt>HTTP</dt><dd>Only leads on to HTTPS</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<dt>HTTPS</dt><dd>On</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<dt>Certificate</dt><dd>Made by the bridge, valid until 2029-03-25</dd>"));
+  TEST_ASSERT_FALSE(contains(html, "class=\"note"));
+
+  // HTTPS can't run: HTTP answers instead, and the page says so at the top
+  access = {true, false, true, portal::accessFallbackText(portal::AccessFallback::HttpsNotReady), NULL,
+            "Portal HTTPS: this board can't read the key."};
+  html = statusPage(view);
+  TEST_ASSERT_TRUE(contains(html, "<dt>HTTP</dt><dd>On, although switched off</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<dt>HTTPS</dt><dd>Not running</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<p class=\"note warn\">HTTPS is switched on but can&#39;t run"));
+  TEST_ASSERT_TRUE(contains(html, "<p class=\"note warn\">Portal HTTPS: this board can&#39;t read the key.</p>"));
+
+  // On the setup access point HTTPS is off whatever the settings say
+  view.setupMode = true;
+  access = {true, false, true, portal::accessFallbackText(portal::AccessFallback::SetupAccessPoint), NULL, NULL};
+  html = statusPage(view);
+  TEST_ASSERT_TRUE(contains(html, "<dt>HTTPS</dt><dd>Not on the setup access point</dd>"));
+  TEST_ASSERT_TRUE(contains(html, "<p class=\"note warn\">On its own access point the bridge answers over HTTP"));
+  view.setupMode = false;
+
+  // What is wrong with a certificate that isn't used is nothing to warn about
+  access = {true, false, false, NULL, NULL, "The portal's HTTPS certificate ran out on 2026-01-01."};
+  TEST_ASSERT_FALSE(contains(statusPage(view), "class=\"note"));
+
+  // Without the box (the tests above): nothing about the portal
+  view.access = NULL;
+  TEST_ASSERT_FALSE(contains(statusPage(view), "<h2>Portal</h2>"));
+}
+
+static void test_saved_page_leads_to_where_the_portal_is_now() {
+  portal::Frame frame = {"paradox32CTL", "abc1234", "Saved", NULL, 0, NULL, NULL, 0, 20, "http://paradox32ctl.local/"};
+  std::string html;
+  portal::HtmlWriter page(collect, &html);
+  portal::writePageBegin(page, frame);
+  portal::writeSaved(page, "The settings are saved.", true, "http://paradox32ctl.local/");
+  page.flush();
+  TEST_ASSERT_TRUE(contains(html, "<meta http-equiv=\"refresh\" content=\"20;url=http://paradox32ctl.local/\">"));
+  TEST_ASSERT_TRUE(contains(html, "<a href=\"http://paradox32ctl.local/\">http://paradox32ctl.local/</a>"));
+  TEST_ASSERT_FALSE(contains(html, "href=\"/login\""));
+}
+
 // ---- SealedText
 
 static void test_sealed_text_round_trip() {
@@ -1018,6 +1404,20 @@ int main() {
   RUN_TEST(test_tidy_pem);
   RUN_TEST(test_checkbox_field);
   RUN_TEST(test_certificates_field);
+  RUN_TEST(test_session_stays_with_the_connection_it_was_unlocked_over);
+  RUN_TEST(test_access_follows_the_settings);
+  RUN_TEST(test_access_never_leaves_the_portal_without_a_way_in);
+  RUN_TEST(test_access_settings_check);
+  RUN_TEST(test_portal_location);
+  RUN_TEST(test_private_key_text);
+  RUN_TEST(test_keep_private_key_block);
+  RUN_TEST(test_certificates_with_headers_are_not_certificates);
+  RUN_TEST(test_certificate_choice);
+  RUN_TEST(test_certificate_fields_without_a_certificate);
+  RUN_TEST(test_certificate_fields_with_a_certificate);
+  RUN_TEST(test_certificate_fields_show_a_rejected_form_again);
+  RUN_TEST(test_status_page_shows_how_the_portal_is_reached);
+  RUN_TEST(test_saved_page_leads_to_where_the_portal_is_now);
   RUN_TEST(test_sealed_text_round_trip);
   RUN_TEST(test_sealed_text_hides_the_length);
   RUN_TEST(test_sealed_text_opens_only_where_it_belongs);
