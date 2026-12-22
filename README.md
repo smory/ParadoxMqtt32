@@ -34,8 +34,13 @@ After the first flash, updates can go over Wi-Fi with ArduinoOTA (hostname `para
 
 ```sh
 python3 ~/.platformio/packages/framework-arduinoespressif32/tools/espota.py \
-  -i <board IP> -I <this computer's IP> -p 3232 -f .pio/build/esp32doit-devkit-v1/firmware.bin
+  -i <board IP> -I <this computer's IP> -p 3232 -a <update password> \
+  -f .pio/build/esp32doit-devkit-v1/firmware.bin
 ```
+
+`-a` gives the update password that is set on the portal's **Updates** page (see "The Updates page"). Leave it
+out as long as none is set. With PlatformIO's own upload (`upload_protocol = espota`), it is
+`upload_flags = --auth=<update password>`.
 
 After an OTA update the new firmware runs on trial until it has joined Wi-Fi and finished starting. If the board
 restarts before that (a crash, or no Wi-Fi until the setup access point gives up), it goes back to the firmware it
@@ -80,18 +85,20 @@ there isn't used for 180 s, the board restarts and tries the network again.
 ### The portal
 
 From then on the same portal is on your network, at http://paradox32ctl.local or the board's IP address, with the
-pages **Status**, **Wi-Fi**, **MQTT**, **Zones**, **Users** and **Password**.
+pages **Status**, **Wi-Fi**, **MQTT**, **Updates**, **Zones**, **Users** and **Password**.
 
 - The portal is locked. The portal password unlocks it for the browser it was entered in. It locks again when it
   isn't used for 5 minutes (and 30 minutes after unlocking at the latest), **when something is saved**, and with
   the **Lock** button.
 - After 5 wrong passwords the next try has to wait: 30 s, then twice as long each time, up to 15 minutes.
-- Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them. Saving the **Zones** or the **Users**
-  page takes effect at once, without a restart.
+- Saving Wi-Fi, MQTT or Updates settings restarts the bridge, which then uses them. Saving the **Zones** or the
+  **Users** page takes effect at once, without a restart.
 - A saved MQTT password is never shown. Leave its field empty to keep it, or tick *Remove the saved one*.
 - While no broker is connected, the bridge stays on the network, and the Status page says for each connection why.
-- `resetwifi=1` on the in topic makes the bridge forget its Wi-Fi network and open the access point. The portal
-  there needs the portal password too.
+- To move the bridge to another network, choose it on the **Wi-Fi** page. When the bridge can't join its
+  network, it opens the setup access point by itself; the portal there needs the portal password too. (The
+  message `resetwifi=1` on the in topic, which made the bridge forget its network, is no longer taken: it needed
+  no code.)
 
 **A board without a portal password** (updated from a firmware that had none): the portal accepts an empty
 password and then shows only the page that sets one. Do that right after the update: until then, anyone on your
@@ -100,6 +107,23 @@ as a reminder.
 
 **A lost portal password** can't be read back or reset. Erase the board (`pio run -t erase`), flash it and set it up
 again.
+
+### The Updates page
+
+The **Updates** page sets the **update password**: with one, a firmware update over Wi-Fi (OTA) goes through
+only when the tool that flashes knows it (`-a` with `espota.py`, see "Building and flashing"). Without one,
+anyone on your network can flash the bridge, and a firmware of their own can read everything the bridge keeps:
+the MQTT logins, and the panel codes and keys of the users. Until a password is set, the Status page says so,
+and the bridge publishes `{"status":"OTA updates have no password"}` at every start.
+
+- At least 8 characters. Take a long random one: nothing slows down guessing it over the network, and whoever
+  listens to an update can try passwords against what they heard, as long as they like.
+- It is kept encrypted with a key of the board, like the MQTT logins, and never shown again. Leave the field
+  empty to keep it, or tick *Remove the saved one*.
+- It takes effect when the bridge restarts, which it does after saving.
+- If you lose it: set a new one here. The portal password is what protects it.
+- A saved password that this board can't read (settings from another board) doesn't mean updates without one:
+  updates over Wi-Fi are off then, until a new one is entered.
 
 ### The Zones page
 
@@ -468,10 +492,14 @@ Plain text messages on the in topic:
 | Message | Effect |
 |---|---|
 | `trace=1`, `trace=0` | Trace output on the USB serial port (UART0, 9600 baud). Codes are never printed |
-| `ota=1`, `ota=0` | Allow or block OTA updates until the next restart (default allowed) |
+| `ota=0` | Block OTA updates until the next restart |
 | `sendeventdescriptions=1`, `sendeventdescriptions=0` | Event descriptions (`eventD`, `sub_eventD`) in the out messages |
-| `resetwifi=1` | Clear the Wi-Fi settings and restart into the setup access point |
 | `baud=<rate>` | Debug build only: change the panel serial speed until the next restart |
+
+These messages carry no code, so they only do what is harmless from anyone who can write the in topic. `ota=1`
+(allow OTA updates again) and `resetwifi=1` (forget the Wi-Fi network) were among them and are no longer taken;
+the status topic says so when one arrives. A restart allows updates again, and the network is changed on the
+portal's Wi-Fi page.
 
 ## Security
 
@@ -500,8 +528,18 @@ Plain text messages on the in topic:
   [docs/users-security.md](docs/users-security.md). In short: the one-time code isn't tied to the command it came
   with, the bridge now holds panel codes (so the two points below about OTA and about someone holding the board
   weigh more), and as long as commands with a panel code are allowed, they are the weaker way in.
-- OTA updates have no password. Anyone on the network can flash the board while OTA is allowed; send `ota=0` to
-  block it until the next restart.
+- OTA updates take the update password of the portal's Updates page. **Until you set one, anyone on the network
+  can flash the board**, as before; the Status page and the status topic say so. The password is checked by the
+  Arduino core (a challenge answered with PBKDF2-HMAC-SHA256, 10,000 rounds): nothing counts wrong tries, each
+  try keeps the bridge busy for a moment, and an update that someone listens to can be used to try passwords
+  offline. So the password has to be long and random, and it protects against others on the network, not
+  against someone who has it. `ota=0` on the in topic still blocks updates until the next restart.
+- The bridge's files are not made new behind your back. A file system that doesn't mount at a start is formatted
+  only on a board that never had one (a new board, or one whose flash was erased). On a board that was set up
+  it is left alone: the portal stays locked and says so, no command runs, the bridge is off MQTT, and the next
+  start tries again. (Formatted, it would be an empty board on your network: no portal password, so anyone could
+  set one.) And a settings file is replaced only by one that was read back whole from the flash, so a full
+  flash can't leave a cut-off portal password or users file in place of the good one.
 - The setup access point uses a fixed password (`configParadox32`). It only opens when the board can't join Wi-Fi,
   and its portal is locked like the one on the network.
 - The portal password is never stored. Stored is a slow salted hash of it (PBKDF2-HMAC-SHA256, at least 5,000
@@ -534,7 +572,8 @@ Otherwise it behaves like the normal build.
 - `src/`: the firmware. `main.cpp` (setup and loop), `main.h` (settings), `PanelLink` (serial frames), `PanelCommands`
   (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
   `ZoneConfig` (the settings of the Zones page), `ZoneState` (each zone's state and label, and the zone topics),
-  `Discovery` (Home Assistant), `CommandHandler` (in topic), `BridgeUsers` (the users whose commands carry a
+  `Discovery` (Home Assistant), `CommandHandler` (in topic), `FlashFiles` (the file system: mounting it, and
+  saving a file only when it is whole), `BridgeUsers` (the users whose commands carry a
   one-time code, `/users.json`), `UsersPage` (their portal page), `Mqtt` (the broker connections, unencrypted and over
   TLS), `BrokerCertificate` (the certificates the encrypted broker's is checked against), `BridgeSettings`
   (settings in the portal and `/config.json`), `Portal` (the web portal: lock, pages, forms), `PortalPages` (its
@@ -599,6 +638,9 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
   Status page says why a broker isn't connected.
 - A Zones page in the portal: each zone the panel uses can be switched off (no longer published, and removed from
   Home Assistant) and given a sensor kind, and each zone attribute can be switched off for all zones.
+- OTA updates can have a password, set in the portal. `ota=1` and `resetwifi=1` are no longer taken on the in
+  topic (they needed no code). A file system that doesn't mount is no longer formatted on a board that was set
+  up, and a settings file is replaced only by one that is whole on the flash.
 - A Users page in the portal: users whose commands carry the one-time code of an authenticator app (TOTP) instead
   of a panel code, each with its own rights. The bridge keeps their panel codes encrypted, a code works once,
   wrong codes lock a user, and commands with a panel code can be switched off.

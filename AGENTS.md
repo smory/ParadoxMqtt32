@@ -27,6 +27,8 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
   settings of the portal's Zones page (`/zoneconfig.json`): which zones are broadcast, their sensor kinds, which
   attributes. `src/ZoneState`: each zone's state and label from the events, and the zone topics published from
   them. `src/Discovery`: Home Assistant discovery.
+- `src/FlashFiles`: the file system on the flash: mounting it (never made new on a board that was set up) and
+  saving a JSON file only when it is whole.
 - `src/CommandHandler`: messages on the in topic. `src/BridgeUsers`: the bridge's users (`/users.json`), whose
   commands carry the one-time code of an authenticator app instead of a panel code, and the newest used time
   step (NVS). `src/UsersPage`: their portal page. `src/Mqtt`: the broker connections (unencrypted and over TLS,
@@ -62,7 +64,8 @@ pio run -e debug   # PANEL_DEBUG=1     -> .pio/build/debug/firmware.bin (raw fra
 ```
 
 Flash over USB with `pio run -t upload --upload-port <port>`, or over Wi‑Fi with `espota.py` (pass `-I <this computer's IP>`, otherwise
-it reports "No response from device"). After an OTA update the board may take a few minutes to come back if its first Wi‑Fi join
+it reports "No response from device"; and `-a` with the update password once the board has one, written out as
+`-a "$(tr -d '\n' < ~/.paradox-dev/.paradox-ota-password)"`, never printed). After an OTA update the board may take a few minutes to come back if its first Wi‑Fi join
 fails.
 
 ```sh
@@ -81,6 +84,7 @@ keys only (see Security): the key in `test/test_users` is the RFCs' published te
   may change or delete any of them at any time. If one is missing, ask; don't look for another one. What can be there:
   - `.paradox-mqtt`: the MQTT password.
   - `.paradox-brigde-portal-key`: the portal password.
+  - `.paradox-ota-password`: the update password that the board asks for over Wi‑Fi (set on the portal's Updates page).
   - `.paradox-test-user-alarm-code`: the panel code of a separate alarm user created only for development. The user may remove
     that alarm user at any time.
   - `.paradox-test-user-name` and `.paradox-test-user-totp-secret`: the name and the authenticator key (Base32) of the bridge
@@ -137,6 +141,19 @@ keys only (see Security): the key in `test/test_users` is the RFCs' published te
 - The encrypted connection always checks the broker's certificate and its name. Don't add a way around that
   (`setInsecure()`, an "ignore certificate errors" setting). A saved password is sent only to the broker it was
   saved for (`lib/MqttCore/MqttLogin.h`): a new setting that decides where a login goes belongs into that rule.
+- Files that hold settings are written with `saveJsonFile()` (`FlashFiles.h`), which lets the new file take the
+  old one's place only after reading it back whole: `written == measureJson()` proves nothing, because the
+  core's file is a buffered stream and `close()` doesn't report a failed write. The file system is mounted
+  only by `mountFlashFiles()`, never with "format when it fails" anywhere else. Code that reads a file which
+  decides about access (the portal password, the users) asks `flashFilesAvailable()` first: a file system
+  that didn't mount is not "nothing saved".
+- Plain-text messages on the in topic (`name=value`) carry no code. Only what is harmless from anyone who can
+  write the topic may be one: nothing that opens something (`ota=1`), takes the bridge off the network
+  (`resetwifi=1`) or restarts it.
+- `runPendingCommands()` handles a limited number of messages per call. Don't loop "until the queue is empty"
+  anywhere: answering a message publishes, and publishing lets the next one in.
+- A setting that guards something fails closed when it can't be read: an update password that doesn't open
+  means no OTA updates, not updates without a password (`updatePasswordUnreadable()`).
 - The users are a second exception to "restart after a save": `saveUsers()` writes them and uses them at once.
   A page that changes them works on a copy and hands it to `saveUsers()`, so they change whole or not at all.
 - A user's panel code and authenticator key are sealed in one record (`lib/UserCore/UserStore.h`), together
@@ -151,6 +168,9 @@ keys only (see Security): the key in `test/test_users` is the RFCs' published te
 - A command with `user` gets its panel code from `checkUserOtp()` only, never from the message. A new command
   (`kCmd...`) needs its right in `usercore::permissionForCommand()`: until it has one, no user may run it.
   Answers to a wrong code and to a name that doesn't exist must stay the same.
+- Never change what the boards have saved elsewhere either: the NVS entry that says the board had a file
+  system (namespace `bridge`, key `had_files`), the sealing purpose `ota-password` and the setting's key
+  `ota_password`.
 - Never change what the boards have saved: the sealing purpose `panel-user`, the record's layout and version,
   the numbers of the rights (`kMay...`), the keys in `/users.json`, and the NVS entry of the newest used time
   step (namespace `users`, key `used_step`). A one-time code counts as used only once that step is written:

@@ -41,18 +41,19 @@ the flash (`/users.json`), with the authenticator key. Both are encrypted with a
 the file, or the file on another board, is useless. That is not protection against someone who gets at the
 board itself:
 
-- **Over OTA.** OTA updates have no password. Anyone on the network can flash a firmware of their own, and that
-  firmware can read the board's secret and open every user's record. What they get are panel codes that work at
-  the keypad, not just the ability to send commands.
+- **Over OTA.** Until an update password is set on the portal's Updates page, anyone on the network can flash a
+  firmware of their own, and that firmware can read the board's secret and open every user's record. What they
+  get are panel codes that work at the keypad, not just the ability to send commands. With a password, an
+  update needs it. Nothing counts wrong tries, though, and someone who listens to an update can try passwords
+  against what they heard: a short or guessable password is little better than none.
 - **With the board in hand.** The whole flash can be read over USB, the board's secret included (the chip's
   flash encryption isn't used).
 - **After a crash.** The core keeps a memory image of a crash in the flash. If the crash happens in the moment
   a command is checked, a code can be in it. It takes the same access as above to read.
 
-What to do: give the bridge **panel users of its own**, never your own or the master code, and give those panel
-users on the panel no more than they need. Keep OTA blocked while you don't update (`ota=0` on the in topic,
-until the next restart). Mount the board inside the protected area. A password for OTA updates is the most
-useful thing to add next (see Follow-ups).
+What to do: **set an update password** (the Updates page), long and random, before you add users. Give the
+bridge **panel users of its own**, never your own or the master code, and give those panel users on the panel no
+more than they need. Mount the board inside the protected area.
 
 ### 2. The portal is plain HTTP
 
@@ -165,7 +166,11 @@ status topic reports `Problem connecting to panel`. After changing a code at the
 - **One command per code.** A second command needs the app's next code (up to 30 s later). This is the "works
   once" rule, not a fault, but automations that send two commands in a row have to know it.
 - **If `/users.json` can't be read** (damaged flash), the bridge runs no command at all until the Users page is
-  saved: it can't know whether commands with a panel code were switched off. The keypad is not affected.
+  saved: it can't know whether commands with a panel code were switched off. The same when the bridge's file
+  system doesn't mount at a start: it is left as it is, never made new, so the portal stays locked and no
+  command runs until a start at which it mounts. The keypad is not affected.
+- **A users file is replaced only by one that is whole.** A save reads the new file back from the flash before
+  the old one goes, so a full flash can't leave the users cut off.
 - **Flash wear.** One small write per accepted code and at most one per 30 seconds; wrong codes write nothing.
 - **SHA-1.** The apps' standard (HMAC-SHA1) is what the bridge speaks. SHA-1's known weakness is about
   collisions, which HMAC with a secret key doesn't depend on. The bridge's own SHA-1 is checked against the
@@ -188,18 +193,19 @@ status topic reports `Problem connecting to panel`. After changing a code at the
 
 ## Recommended set-up, in this order
 
-1. Panel users made for the bridge, with the least the panel lets you give them.
-2. The encrypted MQTT connection only, and an access control list: Home Assistant writes the in topic, the
+1. An update password, long and random (the Updates page).
+2. Panel users made for the bridge, with the least the panel lets you give them.
+3. The encrypted MQTT connection only, and an access control list: Home Assistant writes the in topic, the
    bridge reads it, nobody else.
-3. Users with narrow rights: "Disarm" only where it is needed.
-4. A notification in Home Assistant for wrong codes and locks.
-5. Commands with a panel code switched off, as soon as nothing needs them.
-6. OTA blocked (`ota=0`) outside of updates, until OTA has a password.
+4. Users with narrow rights: "Disarm" only where it is needed.
+5. A notification in Home Assistant for wrong codes and locks.
+6. Commands with a panel code switched off, as soon as nothing needs them.
 7. Codes and keys entered over a trusted connection, and over HTTPS once the portal has it.
 
 ## Follow-ups that would lower the risks (not built)
 
-- **A password for OTA updates.** Closes the easiest way to the saved codes (risk 1).
+- **A switch that turns OTA off altogether**, and a count of wrong update passwords: the update password is
+  checked by the Arduino core, which has neither (risk 1).
 - **The portal over HTTPS** (`feature/portal-https`): closes risk 2 on the network.
 - **Home Assistant's alarm panel with one-time codes.** The discovery message could make the entity send
   `user` and `otp` (the code typed into the alarm card), so commands with a panel code can be switched off
