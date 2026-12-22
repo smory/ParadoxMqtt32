@@ -7,11 +7,15 @@
 
 #include "BridgeSettings.h"
 #include "BrokerCertificate.h"
+#include "Discovery.h"
 #include "Mqtt.h"
+#include "PanelEvents.h"
 #include "PanelInfo.h"
 #include "Portal.h"
 #include "PortalAuth.h"
 #include "WifiLink.h"
+#include "Zones.h"
+#include "ZoneConfig.h"
 #include "main.h"
 
 static bool onSetupAccessPoint(){
@@ -560,6 +564,138 @@ NewPasswordPart passwordPart(false);
 FormPart* const passwordParts[] = {&passwordPart};
 FormPage passwordPage("/password", "Password", "The portal password is set.", passwordParts, 1);
 
+// ---- Zones
+
+const char kFieldAttrLabel[] = "attr_label";
+const char kFieldAttrType[] = "attr_type";
+const char kFieldAttrTypeFriendly[] = "attr_typename";
+const char* const kSensorKindNames[] = {"Auto", "Motion", "Door", "Window", "Other"};
+
+// A zone the panel uses, so it can be switched on or off here.
+static bool zoneShown(int zone){
+  return zoneDefinitionsKnown() && zoneDefinitions[zone - 1].type != paradox::kZoneDisabled;
+}
+
+// One of the three global attribute checkboxes.
+static void writeAttrCheck(portal::HtmlWriter& page, const char* name, const char* label, bool on){
+  portal::Field field = {name, label, NULL, portal::FieldType::Checkbox, false, 0, 0, 0};
+  portal::writeField(page, field, on ? portal::kCheckboxOn : portal::kCheckboxOff, false);
+}
+
+class ZonesPage : public PortalPage {
+ public:
+  const char* path() const override { return "/zones"; }
+  const char* title() const override { return "Zones"; }
+  bool visible() const override { return !inSetupMode(); }
+
+  void write(portal::HtmlWriter& page, const PortalRequest& request, bool showPosted) override {
+    portal::writeFormBegin(page, path(), request.formToken());
+
+    hass::ZoneAttributeSelection sel = zoneAttributeSelection();
+    portal::writeCardBegin(page, "Published attributes",
+                           "What is sent with every zone as Home Assistant attributes.");
+    writeAttrCheck(page, kFieldAttrLabel, "Label (the zone's name)",
+                   showPosted ? request.has(kFieldAttrLabel) : sel.label);
+    writeAttrCheck(page, kFieldAttrType, "Zone type (number)",
+                   showPosted ? request.has(kFieldAttrType) : sel.zoneType);
+    writeAttrCheck(page, kFieldAttrTypeFriendly, "Zone type name",
+                   showPosted ? request.has(kFieldAttrTypeFriendly) : sel.zoneTypeFriendly);
+    portal::writeCardEnd(page);
+
+    portal::writeCardBegin(page, "Zones",
+                           "Switch a zone off to stop broadcasting it and remove it from Home Assistant. "
+                           "The sensor kind sets its Home Assistant icon; Auto uses the panel's zone type.");
+    if (!zoneDefinitionsKnown())
+    {
+      portal::writeNote(page, portal::NoteKind::Info,
+                        "The zones appear once the bridge has read the panel's zone definitions.");
+    }
+    int shown = 0;
+    for (int zone = 1; zone <= paradox::kZoneCount; zone++)
+    {
+      if (!zoneShown(zone))
+      {
+        continue;
+      }
+      writeZoneRow(page, zone, request, showPosted);
+      shown++;
+    }
+    if (zoneDefinitionsKnown() && shown == 0)
+    {
+      portal::writeNote(page, portal::NoteKind::Info, "The panel has no zones in use.");
+    }
+    portal::writeCardEnd(page);
+
+    portal::writeFormEnd(page, "Save zones", NULL);
+  }
+
+  SaveResult save(const PortalRequest& request, char* message, size_t messageSize) override {
+    hass::ZoneAttributeSelection sel = {request.has(kFieldAttrLabel), request.has(kFieldAttrType),
+                                        request.has(kFieldAttrTypeFriendly)};
+    setZoneAttributeSelection(sel);
+    char name[12];
+    for (int zone = 1; zone <= paradox::kZoneCount; zone++)
+    {
+      if (!zoneShown(zone))
+      {
+        continue;
+      }
+      snprintf(name, sizeof(name), "z%d", zone);
+      setZoneBroadcastEnabled(zone, request.has(name));
+      snprintf(name, sizeof(name), "k%d", zone);
+      long kind = request.value(name).toInt();
+      if (kind >= 0 && kind < (long)zonecfg::SensorKind::Count)
+      {
+        setZoneSensorKind(zone, (zonecfg::SensorKind)kind);
+      }
+    }
+
+    bool written = saveZoneConfig();
+    // Applied at once: unlike the broker settings, the zone settings don't need a restart. Re-announce the
+    // entities (add or remove, new device classes) and re-send the attributes with the new selection.
+    publishDiscovery();
+    republishZoneAttributes();
+    if (!written)
+    {
+      strlcpy(message, "The zones are applied, but couldn't be saved and will reset at the next restart.",
+              messageSize);
+      return SaveResult::Saved;
+    }
+    strlcpy(message, "The zone settings are saved.", messageSize);
+    return SaveResult::Saved;
+  }
+
+ private:
+  static void writeZoneRow(portal::HtmlWriter& page, int zone, const PortalRequest& request, bool showPosted){
+    char name[12];
+    snprintf(name, sizeof(name), "z%d", zone);
+    bool on = showPosted ? request.has(name) : zoneBroadcastEnabled(zone);
+    snprintf(name, sizeof(name), "k%d", zone);
+    int kind = showPosted ? (int)request.value(name).toInt() : (int)zoneSensorKind(zone);
+    const char* label = zoneLabel(zone);
+
+    page.raw("<div class=\"field\"><span>Zone ").number(zone);
+    if (label[0] != 0)
+    {
+      page.raw(" — ").text(label);
+    }
+    page.raw("</span>");
+
+    page.raw("<label class=\"check\"><input type=\"checkbox\" name=\"z").number(zone).raw("\" value=\"1\"");
+    page.raw(on ? " checked>" : ">").raw("Broadcast over MQTT</label>");
+
+    page.raw("<select name=\"k").number(zone).raw("\" aria-label=\"Zone ").number(zone).raw(" sensor kind\">");
+    for (int k = 0; k < (int)zonecfg::SensorKind::Count; k++)
+    {
+      page.raw("<option value=\"").number(k).raw(k == kind ? "\" selected>" : "\">");
+      page.raw("Sensor: ").raw(kSensorKindNames[k]).raw("</option>");
+    }
+    page.raw("</select></div>");
+  }
+};
+
+ZonesPage zonesPage;
+
 }  // namespace
 
 void startPortal(WebServer& server){
@@ -573,5 +709,6 @@ void startPortal(WebServer& server){
   {
     addPortalPage(&(new SettingsPage(settingPageAt(i)))->page);
   }
+  addPortalPage(&zonesPage);
   addPortalPage(&passwordPage);
 }

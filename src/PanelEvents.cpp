@@ -72,6 +72,27 @@ static void sendZoneAttributes(byte zone, byte partition, String label){
   publishedAttributesHash[zone] = hash;
 }
 
+void republishZoneAttributes(){
+  // Clear the per-zone cache first so nothing is held back as unchanged, then send each known zone again.
+  for (int zone = 1; zone <= paradox::kZoneCount; zone++)
+  {
+    publishedAttributesHash[zone] = 0;
+  }
+  for (int zone = 1; zone <= paradox::kZoneCount; zone++)
+  {
+    const char* label = zoneLabel(zone);
+    if (!zoneBroadcastEnabled(zone) || label[0] == 0)
+    {
+      continue;  // off zones are cleared by publishDiscovery(); zones not seen yet wait for their next event
+    }
+    // The attributes topic's partition, as publishDiscovery() builds it (the stored partition is 1-based)
+    int partition = (zoneDefinitionsKnown() && zoneDefinitions[zone - 1].partition > 0)
+                        ? zoneDefinitions[zone - 1].partition - 1
+                        : 0;
+    sendZoneAttributes(zone, partition, String(label));
+  }
+}
+
 // Who armed or disarmed: events 29 and 31-33 carry the user number (sub-event) and the user's label;
 // special arming and disarming (30, 34) carry how it happened (auto-arming, keyswitch, software ...).
 static void sendArmUser(byte event, byte sub_event, byte partition, const String& label, const char* dtOFEvent){
