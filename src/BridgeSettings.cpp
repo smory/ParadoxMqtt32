@@ -257,7 +257,7 @@ void loadSettings(){
   plainSecretsInFile = false;
   unreadableSecrets = false;
 
-  if (!SPIFFS.begin(true))
+  if (!mountFlashFiles())
   {
     trc(F("failed to mount FS"));
     return;

@@ -6,6 +6,7 @@
 #include <PortalText.h>
 
 #include "DeviceCrypto.h"
+#include "FlashFiles.h"
 #include "PortalAuth.h"
 #include "WifiLink.h"
 #include "main.h"
@@ -354,6 +355,16 @@ static void handleRequest(){
   if (path == "/favicon.ico")
   {
     web->send(404, "text/plain", "");  // browsers ask for it with every page
+    return;
+  }
+  if (!flashFilesAvailable())
+  {
+    // Nothing the portal shows or saves is there, and no password can be checked. It is not an empty
+    // board: the files are left as they are, for the next start (see FlashFiles.h).
+    sendMessage(503, "Not available", portal::NoteKind::Error,
+                "The bridge couldn't open its saved settings at this start (the file system on its flash didn't "
+                "mount). The portal stays locked and the bridge is off MQTT. Restart the bridge. If it stays "
+                "like this, erase the board's flash over USB and set the bridge up again.");
     return;
   }
   if (path == "/login")

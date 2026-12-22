@@ -52,6 +52,13 @@ static bool readPasswordFile(const char* path, char* stored, size_t storedSize){
 }
 
 void portalAuthBegin(){
+  if (!flashFilesAvailable())
+  {
+    // Not "no password set", which an empty password would unlock: whether one is set can't be known
+    trc(F("No file system: the portal stays locked"));
+    state = portal::PasswordState::Unreadable;
+    return;
+  }
   if (!SPIFFS.exists(kFile) && SPIFFS.exists(kTempFile))
   {
     // A save was interrupted. After the old file was removed, the temporary file is whole and holds the new

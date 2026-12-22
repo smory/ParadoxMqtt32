@@ -92,6 +92,15 @@ void loadUsers(){
   // codes from before that step as new, and then write the older step over the newer one.
   users.setUsedStep(usedStep);
 
+  if (!flashFilesAvailable())
+  {
+    // Not "no users, commands with a panel code allowed": what was saved can't be known
+    trc(F("No file system: no command runs"));
+    fileUnreadable = true;
+    users.setPanelCodes(false);
+    return;
+  }
+
   JsonDocument json;
   if (!SPIFFS.exists(kFile) && SPIFFS.exists(kTempFile))
   {

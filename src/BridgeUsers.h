@@ -32,8 +32,9 @@ const usercore::Users& bridgeUsers();
 // written: then nothing changed, neither the file nor the users in use.
 bool saveUsers(const usercore::Users& next);
 
-// True when there is a /users.json that can't be read. Then there are no users, and commands with a panel
-// code don't run either (whether they were switched off is not known), until the Users page is saved.
+// True when there is a /users.json that can't be read, or the file system isn't available at this start
+// (flashFilesAvailable()). Then there are no users, and commands with a panel code don't run either (whether
+// they were switched off is not known), until the Users page is saved.
 bool usersFileUnreadable();
 
 // How many users have a sealed record that doesn't open on this board.
