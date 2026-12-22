@@ -1,5 +1,8 @@
-// Commands that arrive on the MQTT in topic, as JSON:
+// Commands that arrive on the MQTT in topic, as JSON. With a user code of the panel:
 //   {"password":"1234","Command":"arm","Subcommand":"0"}
+// or in the name of a user of the bridge, with the one-time code of the user's authenticator app (the bridge
+// keeps that user's panel code, see lib/UserCore):
+//   {"user":"anna","otp":"123456","Command":"arm","Subcommand":"0"}
 #ifndef PARADOX_COMMAND_H
 #define PARADOX_COMMAND_H
 
@@ -47,16 +50,25 @@ uint8_t parseSubcommand(const char* text);
 // Fingerprint of a code, salted, to compare codes later without keeping the code itself.
 uint32_t codeFingerprint(const UserCode& code, uint32_t salt);
 
+const size_t kCommandUserMaxLength = 16;  // bytes of a bridge user's name
+const size_t kCommandOtpDigits = 6;
+
 struct Command {
   UserCode code;
   bool codeValid;      // "password" was a valid code (isValidUserCode); never send code to the panel otherwise
   uint8_t command;     // kCmd... value
   uint8_t subcommand;  // partition, zone or status block
+  // The message has "user": it is a command of a bridge user. Its "password" is then not read at all (code is
+  // no code, codeValid false): the code comes from the bridge's users once the one-time code is checked.
+  bool byUser;
+  char user[kCommandUserMaxLength + 1];  // in lower case; "" when it wasn't text of 1 to 16 bytes
+  char otp[kCommandOtpDigits + 1];       // six digits; "" when "otp" was missing or something else
 };
 
 // Parse a JSON command (at most 256 bytes are read). "SecuritySystemTargetState" (HomeKit) wins over
 // "Command"; a missing "Subcommand" is 0. False when the JSON can't be parsed. A missing or malformed
 // "password" still parses, with codeValid false.
+// "otp" is six digits as text, or a number up to 999999 (a number has no leading zeros: they are put back).
 // The payload isn't changed. The copies the parser makes (the code among them) are cleared before they are freed.
 bool parseCommandJson(const char* payload, size_t length, bool sixDigitCode, Command& out);
 

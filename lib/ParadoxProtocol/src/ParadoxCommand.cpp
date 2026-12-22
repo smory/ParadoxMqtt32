@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <ctype.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -157,6 +158,46 @@ static void valueAsText(JsonVariantConst value, char* out, size_t outSize) {
   }
 }
 
+// The name of a bridge user: text of 1 to kCommandUserMaxLength bytes, in lower case (names are kept that way).
+// Anything else gives "", which is nobody's name. A longer name is not cut short: its start could be a name.
+static void readUserName(JsonVariantConst value, char* out) {
+  out[0] = 0;
+  const char* text = value.as<const char*>();
+  if (text == NULL) {
+    return;
+  }
+  size_t length = strlen(text);
+  if (length == 0 || length > kCommandUserMaxLength) {
+    return;
+  }
+  for (size_t i = 0; i <= length; i++) {
+    out[i] = static_cast<char>(tolower(static_cast<unsigned char>(text[i])));
+  }
+}
+
+// A one-time code: six digits as text, or a whole number up to 999999, which gets its leading zeros back
+// (JSON numbers have none). Anything else gives "", which is no code.
+static void readOtp(JsonVariantConst value, char* out) {
+  out[0] = 0;
+  if (value.is<const char*>()) {
+    const char* text = value.as<const char*>();
+    if (strlen(text) != kCommandOtpDigits) {
+      return;
+    }
+    for (size_t i = 0; i < kCommandOtpDigits; i++) {
+      if (text[i] < '0' || text[i] > '9') {
+        return;
+      }
+    }
+    memcpy(out, text, kCommandOtpDigits + 1);
+  } else if (value.is<unsigned long>()) {
+    unsigned long number = value.as<unsigned long>();
+    if (number <= 999999ul) {
+      snprintf(out, kCommandOtpDigits + 1, "%06lu", number);
+    }
+  }
+}
+
 bool parseCommandJson(const char* payload, size_t length, bool sixDigitCode, Command& out) {
   WipingAllocator allocator;
   JsonDocument root(&allocator);
@@ -167,8 +208,15 @@ bool parseCommandJson(const char* payload, size_t length, bool sixDigitCode, Com
     return false;
   }
 
-  char password[16];
-  valueAsText(root["password"], password, sizeof(password));
+  // A command of a bridge user carries no panel code: whatever its "password" says is left unread
+  out.byUser = hasKey(root, "user");
+  readUserName(root["user"], out.user);
+  readOtp(root["otp"], out.otp);
+
+  char password[16] = "";
+  if (!out.byUser) {
+    valueAsText(root["password"], password, sizeof(password));
+  }
 
   char subcommand[16] = "0";
   if (hasKey(root, "Subcommand")) {
@@ -184,7 +232,7 @@ bool parseCommandJson(const char* payload, size_t length, bool sixDigitCode, Com
   }
 
   out.code = parseUserCode(password, sixDigitCode);
-  out.codeValid = isValidUserCode(password, sixDigitCode);
+  out.codeValid = !out.byUser && isValidUserCode(password, sixDigitCode);
   out.command = commandFromName(command);
   out.subcommand = parseSubcommand(subcommand);
 
