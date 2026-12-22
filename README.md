@@ -251,7 +251,7 @@ All topics start with the hostname (`paradox32CTL`).
 |---|---|---|
 | `paradox32CTL/hassio/zoneX` | yes | Zone X (1-32): `ON` (open) or `OFF`. With `usePartitions`: `paradox32CTL/hassio/<partition>/zoneX`. Published with each event of the zone, and again when a broker connects. Empty (nothing retained) for a zone that is switched off on the Zones page or that the panel doesn't use |
 | `paradox32CTL/hassio/zoneX/attributes` | yes | The zone's label and type from the panel: `{"label":"<zone label>","zone_type":9,"zone_type_friendly":"Instant (Sleep/Full Arm)"}`, or fewer of them (see the Zones page). Published when a broker connects, once the bridge knows the zone's label, and with an event of the zone when they have changed. The type is left out until the zone definitions are known. Empty for a zone that isn't published |
-| `paradox32CTL/hassio/Arm/N` | yes | Partition N (0, or 1 with `usePartitions`): `disarmed`, `armed_home` (stay), `armed_night` (sleep), `armed_away`, `pending` (exit delay), `triggered` |
+| `paradox32CTL/hassio/Arm/N` | yes | Partition N (0, or 1 with `usePartitions`): `disarmed`, `armed_home` (stay), `armed_night` (sleep), `armed_away`, `pending` (exit delay), `triggered`. Published when it changes, and again when a broker connects, once the bridge knows it (from an event or a `panelstatus` 1 since its start) |
 | `paradox32CTL/hassio/ArmUser` | no | Who armed or disarmed: `{"text":"Disarmed by <user label>","action":"disarmed","user":7,"label":"<user label>","partition":0,"time":"26/12/19 21:54"}`. For special arming and disarming (auto-arming, keyswitch, software) `text` says how instead, without `user` and `label` |
 
 ### HomeKit (Homebridge)
@@ -335,7 +335,7 @@ form; the status topic says so.
 | `PGM_ON`, `PGM_OFF` | PGM output (0-31) | Switch a PGM output |
 | `panelstatus` | `0` | Troubles, voltages and open zones (status/PanelStatus0, status/ZoneStatus) |
 | `panelstatus` | `1` | Arm and alarm flags of both partitions (status/N/PanelStatus1) and the arm state |
-| `armstate` | | Publish the current arm state again |
+| `armstate` | | Publish the current arm state again (nothing while the bridge doesn't know it yet: `panelstatus` 1 reads it) |
 | `setdate` | | Set the panel clock from NTP (time zone `TZ_INFO`), at the next full minute (see below) |
 | `readzones` | | Read the zone definitions again (Home Assistant discovery) |
 

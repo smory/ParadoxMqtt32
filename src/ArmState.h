@@ -8,7 +8,7 @@ struct paradoxArm {
   int intArmStatus;        // SecuritySystemCurrentStates (HomeKit)
   String stringArmStatus;  // "disarmed", "armed_home", "armed_night", "armed_away", "pending", "triggered" (HA) or HomeKit names
   int Partition;
-  int sent;                // intArmStatus last published from an event
+  int sent;                // intArmStatus last published from an event (also when no broker was there to take it)
   int TargetState;
 };
 
@@ -21,7 +21,10 @@ void updateArmStatus(byte event, byte sub_event, byte partition);
 // Update the arm state from the flags in status block 1.
 void setArmStatusFromPanel(int partition, const paradox::PartitionStatus& flags);
 
-// Publish the arm state of partition 0 (and 1 with usePartitions) to the HA and HomeKit topics.
+// Publish the arm state of partition 0 (and 1 with usePartitions) to the HA and HomeKit topics. Nothing for a
+// partition whose state isn't known yet (no event and no status read since the start). Also called when a broker
+// connects: a state that changed while no broker was there would otherwise stay wrong on the broker until the
+// next change.
 void sendArmStatus();
 
 void sendHomeBridgeState(int _partition, SecuritySystemStates _SystemState, SecuritySystemCurrentStates _SystemCurrentState);

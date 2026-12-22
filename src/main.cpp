@@ -64,6 +64,9 @@ static void onBrokerConnected(){
   // After the discovery messages: Home Assistant has then dropped the zones that are switched off before their
   // topics are emptied
   publishZoneTopics();
+  // The arm state may have changed while the broker was away: what it retains would stay wrong until the next
+  // change
+  sendArmStatus();
 }
 
 static void onMqttMessage(char* topic, byte* payload, unsigned int length){
