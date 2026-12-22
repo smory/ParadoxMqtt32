@@ -1,8 +1,9 @@
 # ParadoxMqtt32
 
 ESP32 firmware that connects a Paradox Magellan/Spectra (MG/SP) alarm panel to an MQTT broker, typically the one of
-Home Assistant. It reads the panel's serial bus (9600 baud, 37-byte frames), publishes zone, arm and trouble events,
-and accepts commands: arm, disarm, bypass, PGM, panel status and setting the panel clock.
+Home Assistant, over plain MQTT, MQTT over TLS, or both. It reads the panel's serial bus (9600 baud, 37-byte
+frames), publishes zone, arm and trouble events, and accepts commands: arm, disarm, bypass, PGM, panel status and
+setting the panel clock.
 
 Fork of [maragelis/ParadoxMqtt32](https://github.com/maragelis/ParadoxMqtt32). The upstream wiki explains the
 event groups and sub-groups.
@@ -45,7 +46,7 @@ reports it at start on the status topic (`{"firmware":"SYSTEM <version>"}`) and 
 
 `platformio.ini` pins the platform to an exact version, `espressif32@9.0.0` (Arduino core 4.0, ESP-IDF 6.1), so a
 build doesn't change with a new release. The flash layout is in `partitions.csv`: two 1.875 MB app slots for OTA,
-128 KB SPIFFS for the settings and 64 KB for a core dump. The firmware fills about two thirds of an app slot.
+128 KB SPIFFS for the settings and 64 KB for a core dump. The firmware fills about 70 % of an app slot.
 
 **Updating a board flashed with an older build** (1.25 MB app slots, for example any build on Arduino core 1.0.6):
 OTA updates can't change the flash layout, so flash the board once over USB, after erasing it:
@@ -58,13 +59,19 @@ pio run -t upload --upload-port <serial port>
 The board then starts like a new one: set it up again (see Setup). Without the erase, it would keep its Wi-Fi but
 lose the MQTT settings.
 
+**Updating from a build that kept the MQTT login as plain text** (any build before encrypted MQTT) needs nothing:
+the bridge keeps its settings, and once the new firmware has started properly it rewrites `/config.json` with the
+user name and password encrypted (status message `MQTT login is now kept encrypted`). Going back to such an older
+build afterwards works, but that build can't read the encrypted login: enter it again in its portal.
+
 ## Setup
 
 1. On its first start the board opens a Wi-Fi access point **paradox32CTL** (password `configParadox32`).
 2. Join it. Phones then offer the portal by themselves; otherwise open http://192.168.4.1.
 3. No portal password is set yet: leave the password field empty and choose **Unlock**.
 4. Fill in the **Setup** page and save: a portal password (at least 6 characters; the page can't be saved without
-   one), your Wi-Fi network and the MQTT broker (server, port, user name and password).
+   one), your Wi-Fi network and the MQTT broker: the unencrypted connection, the encrypted one, or both (see
+   MQTT brokers).
 5. The board restarts, joins your Wi-Fi, connects to the broker and publishes `paradox32CTL/LWT` = `ON`.
 
 If the board can't join its Wi-Fi network within 30 s of a start, it opens the access point again. When the portal
@@ -81,7 +88,7 @@ pages **Status**, **Wi-Fi**, **MQTT** and **Password**.
 - After 5 wrong passwords the next try has to wait: 30 s, then twice as long each time, up to 15 minutes.
 - Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them.
 - A saved MQTT password is never shown. Leave its field empty to keep it, or tick *Remove the saved one*.
-- While no MQTT server is set, the bridge stays on the network and the Status page says so.
+- While no broker is connected, the bridge stays on the network, and the Status page says for each connection why.
 - `resetwifi=1` on the in topic makes the bridge forget its Wi-Fi network and open the access point. The portal
   there needs the portal password too.
 
@@ -107,6 +114,86 @@ again.
 | `usePartitions` | 0 | Put the partition in the zone topics and handle partition 1 |
 | `ArmStateRefresh` | 0 | Publish the arm state every N seconds (at least 30; 0 = off) |
 
+## MQTT brokers
+
+The **MQTT** page of the portal has two connections. Switch on one of them or both:
+
+| | Unencrypted | Encrypted (TLS) |
+|---|---|---|
+| Usual port (the default) | 1883 | 8883 |
+| Server and port | its own | its own: the same broker's TLS port, or another broker |
+| User name and password | its own | its own, or *Same user name and password as the unencrypted connection* |
+| Longest values | server 253 characters, user name and password 128 each | the same |
+| What can be read on the network | everything: messages, alarm codes in commands, the login | nothing |
+
+With both on, both are equal: the bridge publishes everything to both brokers and takes commands from both. They
+may be the same broker, for example to move from port 1883 to 8883 without a gap: a command that then arrives
+twice runs once (a copy over the other connection within 10 s is dropped), and the `LWT` topic stays `ON` as long
+as one of the two connections is up. When one connection is down, the other carries on. With both on, a broker
+notices a bridge that has gone silent after 90 s (with one connection: after about 23 s) and then sets `LWT` to
+`OFF`.
+
+The user names and passwords are kept encrypted on the board (see Security). A kept password stays with its
+broker: after a change to the settings that decide where a password is sent (server, port, the certificate, the
+name in it, or *Same user name and password*), and when the unencrypted connection is switched on, the portal
+asks for that password again.
+
+### The broker's certificate
+
+Before the bridge sends anything over the encrypted connection (the login included), it checks the broker's
+certificate. There is no setting to skip that.
+
+- **A certificate signed by a public certificate authority** (Let's Encrypt, a hosted broker): leave *Broker's
+  certificate* empty. The firmware has the public authorities' certificates built in.
+- **A self-signed certificate, or one signed by your own authority:** paste it (or your authority's certificate)
+  into *Broker's certificate*, as PEM text: from `-----BEGIN CERTIFICATE-----` to `-----END CERTIFICATE-----`.
+  A certificate isn't secret; the private key that belongs to it stays on the broker and is never pasted
+  anywhere.
+- **Several certificates** (up to 8, and 4096 characters in all), one after the other: the bridge accepts a broker
+  that any one of them vouches for. That is the way to renew a certificate without a gap: paste the new one
+  after the old one, change the broker over, and take the old one out later.
+
+The certificate must be made for the server as you entered it: for the host name, or for the IP address if you
+entered one. If it is made for another name, enter that name as *Name in the certificate*.
+
+A self-signed certificate for a broker reached by name and by IP address, valid for ten years:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -keyout broker.key -out broker.crt \
+  -subj "/CN=<broker-name>" -addext "subjectAltName=DNS:<broker-name>,IP:<broker-ip>"
+```
+
+`broker.key` and `broker.crt` go to the broker, and the content of `broker.crt` into the portal. For Mosquitto:
+
+```
+listener 8883
+certfile /path/to/broker.crt
+keyfile /path/to/broker.key
+```
+
+(Home Assistant's Mosquitto add-on: put both files into the `ssl` folder and name them as `certfile` and `keyfile`
+in the add-on's configuration; its TLS port is 8883.)
+
+**Dates.** The portal refuses a new certificate that has expired, and the bridge stops using the encrypted
+connection when the certificate in its settings expires (with several: when the last of them has). The MQTT page
+can still be saved then, to switch the encrypted connection off or to paste a new certificate. From 30 days before, the
+Status page warns, and the status topic gets `{"status":"MQTT certificate expires soon","days_left":12}` once a
+day. The bridge needs the network time for this; until it has arrived (and on a network without internet access)
+the dates aren't checked.
+A limit of the SDK's TLS library: the dates of a certificate that the broker shows and that is only *signed by*
+the one in the settings, or by a public authority, can't be checked. For a self-signed certificate the one in the
+settings is the broker's own, so there the check is complete.
+
+**When the encrypted connection doesn't come up,** the Status page says why: the server didn't answer, it didn't
+answer as a TLS server (the wrong port), its certificate wasn't accepted (not the one in the settings or not made
+for this server name), or the broker refused the login. The bridge tries again after 5 s, then every 15 s, and
+after 10 failures once a minute. A try can keep the bridge busy for some seconds (longest when a server's name
+can't be looked up: an IP address as the server avoids that); panel events wait meanwhile and are published
+afterwards.
+
+An encrypted connection needs roughly 40 KB of the board's memory while it is up (the Status page shows the free
+memory).
+
 ## MQTT topics
 
 All topics start with the hostname (`paradox32CTL`).
@@ -115,7 +202,7 @@ All topics start with the hostname (`paradox32CTL`).
 
 | Topic | Retained | Content |
 |---|---|---|
-| `paradox32CTL/LWT` | yes | `ON` while the bridge is connected, `OFF` otherwise |
+| `paradox32CTL/LWT` | yes | `ON` while the bridge is connected, `OFF` otherwise (the broker publishes that when the connection breaks) |
 | `paradox32CTL/out` | no | Every panel event: `{"DTofEvent":"26/12/19 13:36","event":1,"sub_event":3,"partition":0,"sub_eventD":"","eventD":"Zone open","data":"<zone label>"}` |
 | `paradox32CTL/in` | | Commands (see Commands) |
 | `paradox32CTL/status` | no | Bridge messages, for example `{"status":"System Ready"}`, `{"status":"Problem connecting to panel"}`, `{"status":"No reply to command"}`, `{"status":"Panel rejected command","code":1}` |
@@ -249,8 +336,20 @@ Plain text messages on the in topic:
 ## Security
 
 - The in topic carries alarm codes and accepts commands: restrict it with the broker's ACL (see above).
-- MQTT runs without TLS, so codes cross the network in plain text. Keep the bridge and the broker on a trusted
-  network, away from guest and IoT devices.
+- Over the unencrypted MQTT connection, codes and the MQTT login cross the network in plain text. Use the
+  encrypted connection (see MQTT brokers) and switch the unencrypted one off, or keep the bridge and the broker on
+  a trusted network, away from guest and IoT devices. The encrypted connection protects the way to the broker; who
+  may read the topics on the broker is still the ACL's business.
+- The encrypted connection uses TLS 1.2 and always checks the broker's certificate and the name in it. What it
+  can't check is in "The broker's certificate" above (the dates of certificates signed by an authority).
+- The MQTT user names and passwords are kept in `/config.json` encrypted with AES-256-GCM, with a key of this
+  board (the same kind as for the portal password, below). So they are useless in a copy of the settings files and
+  on another board. Each is padded to the same length, and only opens in its own place. The portal never shows a
+  saved password, and doesn't send it anywhere new either: after a change of the server, the port or the
+  certificate it has to be typed again. (Otherwise anyone at the unlocked portal could point the bridge at a
+  server of their own and collect the password there.) This can't protect the unencrypted connection's password
+  from someone on the network, who can read it there anyway. In the board's memory the login is plain: the bridge
+  needs it to log in.
 - OTA updates have no password. Anyone on the network can flash the board while OTA is allowed; send `ota=0` to
   block it until the next restart.
 - The setup access point uses a fixed password (`configParadox32`). It only opens when the board can't join Wi-Fi,
@@ -282,25 +381,31 @@ Otherwise it behaves like the normal build.
 
 - `src/`: the firmware. `main.cpp` (setup and loop), `main.h` (settings), `PanelLink` (serial frames), `PanelCommands`
   (login, status, control, set date), `PanelEvents` (panel events), `ArmState`, `Zones` (zone definitions),
-  `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt`, `BridgeSettings` (settings in the portal and
-  `/config.json`), `Portal` (the web portal: lock, pages, forms), `PortalPages` (its own pages), `PortalAuth` (its
-  password), `DeviceCrypto` (keys bound to the board), `WifiLink` (saved network, setup access point),
-  `NetworkSetup` (Wi-Fi and MQTT start-up, HTTP/mDNS, OTA), `ParadoxEvents` (event descriptions).
+  `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt` (the broker connections, unencrypted and over
+  TLS), `BrokerCertificate` (the certificates the encrypted broker's is checked against), `BridgeSettings`
+  (settings in the portal and `/config.json`), `Portal` (the web portal: lock, pages, forms), `PortalPages` (its
+  own pages), `PortalAuth` (its password), `DeviceCrypto` (keys bound to the board), `WifiLink` (saved network,
+  setup access point), `NetworkSetup` (Wi-Fi and MQTT start-up, HTTP/mDNS, OTA), `ParadoxEvents` (event
+  descriptions).
 - `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing. `lib/HassDiscovery`:
-  the discovery messages. `lib/PortalCore`: the portal's lock, password rules, form fields and HTML. All without
-  Arduino dependencies.
+  the discovery messages. `lib/PortalCore`: the portal's lock, password rules, form fields, HTML and sealed text.
+  `lib/MqttCore`: the logic of the broker connections (retry times, messages that arrive twice, where a saved
+  login may go, certificate dates, what to say when a connection fails). All without Arduino dependencies.
 - `test/`: unit tests for these libraries, run on the computer with `pio test -e native`.
 
 ### Adding to the portal
 
-- **A setting:** give it a buffer (a `char` array) and add one line to `kSettings` in `src/BridgeSettings.cpp`: its
-  group, name (also its key in `/config.json`: never rename one), label, help text, type (`Text`, `Password`,
-  `Number`), whether it is required, its longest value, the range of a number, its default and its buffer. The
-  group's page shows it, checks what is entered and saves it.
-- **A page of settings:** a new `SettingGroup` in the same file. It gets its page and menu entry by itself.
+- **A setting:** give it a buffer (a `char` array) and add one entry to `kSettings` in `src/BridgeSettings.cpp`:
+  its group, name (also its key in `/config.json`: never rename one), label, help text, type (`Text`, `Password`,
+  `Number`, `Checkbox`, `Certificates`), whether it is required, its longest value, the range of a number, its
+  default, its buffer, whether it is kept sealed (a login: `/config.json` then holds it encrypted, under
+  `<name>_sealed`), and the checkbox it is used with, if it only counts while that is ticked. The group's
+  page shows it, checks what is entered and saves it.
+- **A box or a page of settings:** a new `SettingGroup` (a box with a heading) or `SettingPage` in the same file.
+  A page gets its menu entry by itself, and can have a check of its own for rules that span several settings.
 - **Another kind of form:** its fields as a `FormPart` (write, check, apply) on a `FormPage`. **Any other page:** a
   `PortalPage`. Add either with `addPortalPage()` in `startPortal()` (`src/PortalPages.cpp`). See `src/Portal.h`.
-- **Another kind of field** (checkbox, list, long text): `FieldType` in `lib/PortalCore/src/PortalForm.h`.
+- **Another kind of field** (a list, for example): `FieldType` in `lib/PortalCore/src/PortalForm.h`.
 - **A secret to keep on the flash** (a code, a key): `deviceCrypto().seal()` and `unseal()` with a purpose name of
   its own. See `src/DeviceCrypto.h`.
 
@@ -332,6 +437,10 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
   settings and pages.
 - The bridge keeps running while the MQTT broker can't be reached (before, it waited for the broker and did nothing
   else: no OTA update, no way to correct the broker's address).
+- Encrypted MQTT (TLS) next to or instead of the unencrypted connection, each with its own server, port and login;
+  the broker's certificate is always checked, against the public authorities or a certificate from the portal
+  (self-signed, or your own authority's). MQTT user names and passwords are kept encrypted on the board. The
+  Status page says why a broker isn't connected.
 
 ## Upstream release log
 

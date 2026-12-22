@@ -28,8 +28,9 @@ h1{font-size:1.4rem;margin:8px 0 16px}
 .field{display:block;margin:14px 0 0}
 .field>span:first-child{display:block;font-weight:600;font-size:.9rem;margin-bottom:4px}
 .field small{display:block;color:var(--muted);font-size:.8rem;margin-top:4px}
-input,select{width:100%;min-height:44px;padding:8px 12px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px}
-input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input,select,textarea{width:100%;min-height:44px;padding:8px 12px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+textarea{display:block;min-height:11em;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto;resize:vertical}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .pw{display:flex;gap:8px}
 .pw input{flex:1;min-width:0}
 .pw button{display:none}
@@ -37,7 +38,8 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 button{min-height:44px;padding:8px 16px;font:inherit;font-weight:600;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;cursor:pointer}
 button.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .check{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.9rem}
-.check input{width:20px;min-height:20px}
+.check input{width:20px;min-height:20px;flex-shrink:0}
+.field>.check{margin-top:0;font-weight:600}
 .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0}
 .actions small{color:var(--muted);flex:1 1 200px}
 .note{margin:0 0 16px;padding:10px 14px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px}
@@ -256,7 +258,27 @@ static void writePasswordInput(HtmlWriter& page, const char* name, size_t maxLen
 }
 
 void writeField(HtmlWriter& page, const Field& field, const char* value, bool secretSaved) {
+  if (field.type == FieldType::Checkbox) {
+    // The label is the text next to the box, not a line above it
+    page.raw("<div class=\"field\"><label class=\"check\"><input type=\"checkbox\" name=\"").text(field.name);
+    page.raw("\" value=\"").raw(kCheckboxOn).raw(checkboxOn(value) ? "\" checked>" : "\">");
+    page.text(field.label).raw("</label>");
+    if (field.help != NULL) {
+      page.raw("<small>").text(field.help).raw("</small>");
+    }
+    page.raw("</div>");
+    return;
+  }
   writeFieldOpen(page, field.label);
+  if (field.type == FieldType::Certificates) {
+    page.raw("<textarea name=\"").text(field.name).raw("\" maxlength=\"").number(field.maxLength);
+    page.raw("\" rows=\"8\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" "
+             "placeholder=\"-----BEGIN CERTIFICATE-----\"");
+    // A line break right after the tag isn't part of the text: browsers drop it
+    page.raw(field.required ? " required>\n" : ">\n").text(value).raw("</textarea>");
+    writeFieldClose(page, field.help);
+    return;
+  }
   if (field.type == FieldType::Password) {
     // Required only while nothing is saved: an empty field keeps the saved value
     const char* attributes = secretSaved ? "autocomplete=\"off\" placeholder=\"Saved: leave empty to keep it\""
@@ -421,12 +443,28 @@ static void formatUptime(uint32_t seconds, char* out, size_t outSize) {
 }
 
 void writeStatus(HtmlWriter& page, const StatusView& view) {
-  char text[96];
-  bool mqttSet = view.mqttServer != NULL && view.mqttServer[0] != 0;
-  if (!mqttSet) {
-    writeNote(page, NoteKind::Warning, "No MQTT server is set, so the bridge has nowhere to send the alarm's messages.");
-  } else if (!view.mqttConnected && !view.setupMode) {
-    writeNote(page, NoteKind::Warning, "The bridge isn't connected to the MQTT broker. It keeps trying.");
+  char text[288];  // the longest: a server's name (253 characters) with its port
+  bool anyBrokerOn = false;
+  for (size_t i = 0; i < view.brokerCount; i++) {
+    const BrokerView& broker = view.brokers[i];
+    if (!broker.on) {
+      continue;
+    }
+    anyBrokerOn = true;
+    bool problemKnown = broker.problem != NULL && broker.problem[0] != 0;
+    if (!broker.connected && !view.setupMode) {
+      snprintf(text, sizeof(text), "%s: not connected. %s", broker.title,
+               problemKnown ? broker.problem : "The bridge keeps trying.");
+      writeNote(page, NoteKind::Warning, text);
+    }
+    if (broker.certificateWarning && broker.certificate != NULL) {
+      snprintf(text, sizeof(text), "%s: the certificate expires soon. %s.", broker.title, broker.certificate);
+      writeNote(page, NoteKind::Warning, text);
+    }
+  }
+  if (!anyBrokerOn) {
+    writeNote(page, NoteKind::Warning,
+              "No MQTT connection is switched on, so the bridge has nowhere to send the alarm's messages.");
   }
 
   writeCardBegin(page, "Bridge", NULL);
@@ -453,17 +491,26 @@ void writeStatus(HtmlWriter& page, const StatusView& view) {
   writeFactsEnd(page);
   writeCardEnd(page);
 
-  writeCardBegin(page, "MQTT broker", NULL);
-  writeFactsBegin(page);
-  if (mqttSet) {
-    snprintf(text, sizeof(text), "%s:%s", view.mqttServer, view.mqttPort);
-    writeFact(page, "Server", text);
-    writeFact(page, "State", view.mqttConnected ? "Connected" : "Not connected");
-  } else {
-    writeFact(page, "Server", "Not set");
+  for (size_t i = 0; i < view.brokerCount; i++) {
+    const BrokerView& broker = view.brokers[i];
+    writeCardBegin(page, broker.title, NULL);
+    writeFactsBegin(page);
+    if (!broker.on) {
+      writeFact(page, "State", "Switched off");
+    } else {
+      bool serverSet = broker.server != NULL && broker.server[0] != 0;
+      if (serverSet) {
+        snprintf(text, sizeof(text), "%s:%s", broker.server, broker.port);
+      }
+      writeFact(page, "Server", serverSet ? text : "Not set");
+      writeFact(page, "State", broker.connected ? "Connected" : "Not connected");
+      if (broker.certificate != NULL) {
+        writeFact(page, "Certificate", broker.certificate);
+      }
+    }
+    writeFactsEnd(page);
+    writeCardEnd(page);
   }
-  writeFactsEnd(page);
-  writeCardEnd(page);
 
   writeCardBegin(page, "Alarm panel", NULL);
   writeFactsBegin(page);

@@ -6,7 +6,7 @@
 #include <PortalText.h>
 
 #include "BridgeSettings.h"
-#include "DeviceCrypto.h"
+#include "BrokerCertificate.h"
 #include "Mqtt.h"
 #include "PanelInfo.h"
 #include "Portal.h"
@@ -52,6 +52,22 @@ class StatusPage : public PortalPage {
       paradox::formatPanelFirmware(panelInfo(), panelFirmware, sizeof(panelFirmware));
     }
 
+    static const size_t kMaxBrokers = 2;
+    portal::BrokerView brokers[kMaxBrokers];
+    size_t brokerCount = mqttBrokerCount() < kMaxBrokers ? mqttBrokerCount() : kMaxBrokers;
+    for (size_t i = 0; i < brokerCount; i++)
+    {
+      MqttBrokerStatus status = mqttBrokerStatus(i);
+      brokers[i] = {status.title,   status.on,          status.server, status.port, status.connected,
+                    status.problem, status.certificate, status.certificateWarning};
+    }
+
+    if (settingsHaveUnreadableSecrets())
+    {
+      portal::writeNote(page, portal::NoteKind::Warning,
+                        "A saved MQTT user name or password can't be read on this board (the settings come from "
+                        "another board, or the board's key was erased). Enter the login again on the MQTT page.");
+    }
     portal::StatusView view = {
       (uint32_t)(millis() / 1000),
       ESP.getFreeHeap(),
@@ -60,9 +76,8 @@ class StatusPage : public PortalPage {
       (int)WiFi.RSSI(),
       address.c_str(),
       Hostname,
-      Mqtt_ServerAddress,
-      Mqtt_ServerPort,
-      client.connected(),
+      brokers,
+      brokerCount,
       panelInfoKnown() ? panelModel : NULL,
       panelFirmware,
     };
@@ -244,16 +259,155 @@ class WifiPart : public FormPart {
 
 // ---- Settings (BridgeSettings)
 
+// "Remove the saved one": the checkbox of a password field (see portal::writeField).
+static bool removeRequested(const PortalRequest& request, const BridgeSetting& setting){
+  char name[48];
+  snprintf(name, sizeof(name), "%s_clear", setting.field.name);
+  return request.has(name);
+}
+
+// The values a posted form gives the settings: what every setting will be when the form is saved.
+class PostedSettings : public NewSettings {
+ public:
+  // page: the page whose settings the form has, NULL for a form with all of them. The others stay as they are.
+  PostedSettings(const PortalRequest& request, const SettingPage* page)
+      : values_(new String[settingCount()]), kept_(new bool[settingCount()]) {
+    for (size_t i = 0; i < settingCount(); i++)
+    {
+      const BridgeSetting& setting = settingAt(i);
+      kept_[i] = false;
+      if (page != NULL && setting.group->page != page)
+      {
+        values_[i] = (const char*)setting.value;
+        kept_[i] = setting.field.type == portal::FieldType::Password && setting.value[0] != 0;
+        continue;
+      }
+      switch (setting.field.type)
+      {
+        case portal::FieldType::Checkbox:
+          // A box that isn't ticked posts nothing
+          values_[i] = request.has(setting.field.name) ? portal::kCheckboxOn : portal::kCheckboxOff;
+          break;
+        case portal::FieldType::Password:
+          values_[i] = request.secret(setting.field.name);
+          // Left empty: the saved one stays, unless it is to be removed
+          if (values_[i].length() == 0 && !removeRequested(request, setting))
+          {
+            values_[i] = (const char*)setting.value;
+            kept_[i] = setting.value[0] != 0;
+          }
+          break;
+        case portal::FieldType::Certificates:
+          values_[i] = request.value(setting.field.name);
+          if (values_[i].length() > 0)
+          {
+            portal::tidyPem(values_[i].begin());
+            values_[i] = String(values_[i].c_str());  // tidying made it shorter: set the length right
+          }
+          break;
+        default:
+          values_[i] = request.value(setting.field.name);
+          break;
+      }
+    }
+  }
+
+  ~PostedSettings() override {
+    for (size_t i = 0; i < settingCount(); i++)
+    {
+      if (settingAt(i).sealed || settingAt(i).field.type == portal::FieldType::Password)
+      {
+        wipeSecret(values_[i]);
+      }
+    }
+    delete[] values_;
+    delete[] kept_;
+  }
+
+  PostedSettings(const PostedSettings&) = delete;
+  PostedSettings& operator=(const PostedSettings&) = delete;
+
+  const char* value(const char* name) const override {
+    for (size_t i = 0; i < settingCount(); i++)
+    {
+      if (strcmp(settingAt(i).field.name, name) == 0)
+      {
+        return values_[i].c_str();
+      }
+    }
+    return "";
+  }
+
+  bool kept(const char* name) const override {
+    for (size_t i = 0; i < settingCount(); i++)
+    {
+      if (strcmp(settingAt(i).field.name, name) == 0)
+      {
+        return kept_[i];
+      }
+    }
+    return false;
+  }
+
+  const char* valueAt(size_t index) const { return values_[index].c_str(); }
+  bool keptAt(size_t index) const { return kept_[index]; }
+
+ private:
+  String* values_;
+  bool* kept_;
+};
+
+// What the crypto library says about certificates that passed the form's own check, and with checkDates also
+// what the clock says.
+static bool checkCertificates(const BridgeSetting& setting, const char* pem, bool checkDates, char* message,
+                              size_t messageSize){
+  mqttcore::ValidityPeriod periods[kMaxBrokerCertificates];
+  size_t count = 0;
+  if (!readCertificates(pem, periods, kMaxBrokerCertificates, &count))
+  {
+    snprintf(message, messageSize, "%s can't be read as certificates. Copy the whole PEM text again.",
+             setting.field.label);
+    return false;
+  }
+  if (count > kMaxBrokerCertificates)
+  {
+    snprintf(message, messageSize, "%s can hold at most %u certificates.", setting.field.label,
+             (unsigned)kMaxBrokerCertificates);
+    return false;
+  }
+  mqttcore::Moment now;
+  if (!checkDates || !clockNow(&now))
+  {
+    return true;  // without a clock: the bridge checks the dates once it has one (see Mqtt.cpp)
+  }
+  mqttcore::Moment when;
+  char date[11];
+  mqttcore::Validity validity = mqttcore::validityAt(periods, count, now, &when);
+  mqttcore::formatDate(when, date, sizeof(date));
+  switch (validity)
+  {
+    case mqttcore::Validity::Expired:
+      snprintf(message, messageSize, "%s expired on %s.", setting.field.label, date);
+      return false;
+    case mqttcore::Validity::NotYetValid:
+      snprintf(message, messageSize, "%s is valid only from %s.", setting.field.label, date);
+      return false;
+    case mqttcore::Validity::Valid:
+      break;
+  }
+  return true;
+}
+
 class SettingsPart : public FormPart {
  public:
-  // group: the settings of this group, NULL for all groups.
-  explicit SettingsPart(const SettingGroup* group) : group_(group) {}
+  // page: the settings of this page, NULL for all pages.
+  explicit SettingsPart(const SettingPage* page) : page_(page) {}
 
   void write(portal::HtmlWriter& page, const PortalRequest& request, bool showPosted) override {
     for (size_t g = 0; g < settingGroupCount(); g++)
     {
       const SettingGroup& group = settingGroupAt(g);
-      if (group_ != NULL && group_ != &group)
+      if (page_ != NULL && group.page != page_)
       {
         continue;
       }
@@ -261,21 +415,9 @@ class SettingsPart : public FormPart {
       for (size_t i = 0; i < settingCount(); i++)
       {
         const BridgeSetting& setting = settingAt(i);
-        if (setting.group != &group)
+        if (setting.group == &group)
         {
-          continue;
-        }
-        if (setting.field.type == portal::FieldType::Password)
-        {
-          portal::writeField(page, setting.field, "", setting.value[0] != 0);
-        }
-        else if (showPosted)
-        {
-          portal::writeField(page, setting.field, request.value(setting.field.name).c_str(), false);
-        }
-        else
-        {
-          portal::writeField(page, setting.field, setting.value, false);
+          writeSetting(page, setting, request, showPosted);
         }
       }
       portal::writeCardEnd(page);
@@ -283,36 +425,35 @@ class SettingsPart : public FormPart {
   }
 
   bool check(const PortalRequest& request, char* message, size_t messageSize) override {
+    PostedSettings posted(request, page_);
     for (size_t i = 0; i < settingCount(); i++)
     {
       const BridgeSetting& setting = settingAt(i);
-      if (!mine(setting))
+      if (!mine(setting) || posted.keptAt(i))
       {
-        continue;
+        continue;  // a kept password was checked when it was saved
       }
-      portal::FieldProblem problem;
-      if (setting.field.type == portal::FieldType::Password)
-      {
-        String posted = request.secret(setting.field.name);
-        if (posted.length() > 0)
-        {
-          problem = portal::checkField(setting.field, posted.c_str());
-        }
-        else
-        {
-          // Left empty: the saved value stays, unless there is none or it is to be removed
-          bool empty = setting.value[0] == 0 || removeRequested(request, setting);
-          problem = setting.field.required && empty ? portal::FieldProblem::Missing : portal::FieldProblem::None;
-        }
-        wipeSecret(posted);
-      }
-      else
-      {
-        problem = portal::checkField(setting.field, request.value(setting.field.name).c_str());
-      }
+      // What the setting is for is switched on (its connection, for example): only then it is needed
+      bool used = setting.usedWith == NULL || portal::checkboxOn(posted.value(setting.usedWith));
+      portal::Field field = setting.field;
+      field.required = field.required && used;
+      portal::FieldProblem problem = portal::checkField(field, posted.valueAt(i));
       if (problem != portal::FieldProblem::None)
       {
-        portal::describeProblem(setting.field, problem, message, messageSize);
+        portal::describeProblem(field, problem, message, messageSize);
+        return false;
+      }
+      if (field.type == portal::FieldType::Certificates &&
+          !checkPostedCertificates(setting, posted.valueAt(i), used, message, messageSize))
+      {
+        return false;
+      }
+    }
+    for (size_t p = 0; p < settingPageCount(); p++)
+    {
+      const SettingPage& page = settingPageAt(p);
+      if ((page_ == NULL || page_ == &page) && page.check != NULL && !page.check(posted, message, messageSize))
+      {
         return false;
       }
     }
@@ -320,33 +461,10 @@ class SettingsPart : public FormPart {
   }
 
   SaveResult apply(const PortalRequest& request, char* message, size_t messageSize) override {
-    for (size_t i = 0; i < settingCount(); i++)
-    {
-      const BridgeSetting& setting = settingAt(i);
-      if (!mine(setting))
-      {
-        continue;
-      }
-      size_t size = setting.field.maxLength + 1;
-      if (setting.field.type == portal::FieldType::Password)
-      {
-        String posted = request.secret(setting.field.name);
-        if (posted.length() > 0)
-        {
-          strlcpy(setting.value, posted.c_str(), size);
-        }
-        else if (removeRequested(request, setting))
-        {
-          portal::wipe(setting.value, size);
-        }
-        wipeSecret(posted);
-      }
-      else
-      {
-        strlcpy(setting.value, request.value(setting.field.name).c_str(), size);
-      }
-    }
-    if (!saveSettings())
+    // Only the file changes: the bridge goes on with the settings it started with until it restarts, which it
+    // does right after this (see saveSettings())
+    PostedSettings posted(request, page_);
+    if (!saveSettings(posted))
     {
       strlcpy(message, "The settings couldn't be saved.", messageSize);
       return SaveResult::Rejected;
@@ -356,23 +474,70 @@ class SettingsPart : public FormPart {
 
  private:
   bool mine(const BridgeSetting& setting) const {
-    return group_ == NULL || setting.group == group_;
+    return page_ == NULL || setting.group->page == page_;
   }
 
-  // The "Remove the saved one" checkbox of a password field (see portal::writeField).
-  static bool removeRequested(const PortalRequest& request, const BridgeSetting& setting){
-    char name[48];
-    snprintf(name, sizeof(name), "%s_clear", setting.field.name);
-    return request.has(name);
+  // Certificates are looked at when the form changes them, and when it switches on what they are for (used:
+  // that is switched on in the form). Not with every save: the page sends the saved certificates back unchanged,
+  // and when those have expired, the page must still save, to switch their connection off, for example. The
+  // connection itself refuses expired ones (see Mqtt.cpp). Their dates count only when they are used.
+  static bool checkPostedCertificates(const BridgeSetting& setting, const char* posted, bool used, char* message,
+                                      size_t messageSize){
+    if (posted[0] == 0)
+    {
+      return true;
+    }
+    bool changed = strcmp(posted, setting.value) != 0;
+    const BridgeSetting* usedWith = setting.usedWith != NULL ? findSetting(setting.usedWith) : NULL;
+    bool switchedOn = used && usedWith != NULL && !portal::checkboxOn(usedWith->value);
+    if (!changed && !switchedOn)
+    {
+      return true;
+    }
+    return checkCertificates(setting, posted, used, message, messageSize);
   }
 
-  const SettingGroup* group_;
+  static void writeSetting(portal::HtmlWriter& page, const BridgeSetting& setting, const PortalRequest& request,
+                           bool showPosted){
+    // A field that is needed only with its box ticked isn't marked as required: the browser would refuse the
+    // form with the box unticked. The bridge checks it (see check()).
+    portal::Field field = setting.field;
+    field.required = field.required && setting.usedWith == NULL;
+    switch (field.type)
+    {
+      case portal::FieldType::Password:
+        // Never with a value: neither the saved one nor the one just typed
+        portal::writeField(page, field, "", setting.value[0] != 0);
+        break;
+      case portal::FieldType::Checkbox:
+        portal::writeField(page, field,
+                           !showPosted ? setting.value : request.has(field.name) ? portal::kCheckboxOn
+                                                                                  : portal::kCheckboxOff,
+                           false);
+        break;
+      case portal::FieldType::Certificates:
+      {
+        // What was typed only when it is certificates: a private key pasted by mistake isn't sent back
+        String typed = showPosted ? request.value(field.name) : String();
+        bool showTyped = showPosted && (typed.length() == 0 || portal::looksLikeCertificates(typed.c_str()));
+        portal::writeField(page, field, showTyped ? typed.c_str() : setting.value, false);
+        break;
+      }
+      default:
+        portal::writeField(page, field, showPosted ? request.value(field.name).c_str() : setting.value, false);
+        break;
+    }
+  }
+
+  const SettingPage* page_;
 };
 
-// The page of one group of settings. Made at start, one per group, and kept for good.
+// A page of settings. Made at start, one per SettingPage, and kept for good.
 struct SettingsPage {
-  explicit SettingsPage(const SettingGroup& group)
-      : part(&group), parts{&part}, page(group.path, group.title, "The settings are saved.", parts, 1, onNetwork) {}
+  explicit SettingsPage(const SettingPage& settings)
+      : part(&settings),
+        parts{&part},
+        page(settings.path, settings.title, "The settings are saved.", parts, 1, onNetwork) {}
 
   SettingsPart part;
   FormPart* parts[1];
@@ -398,16 +563,15 @@ FormPage passwordPage("/password", "Password", "The portal password is set.", pa
 }  // namespace
 
 void startPortal(WebServer& server){
-  deviceCryptoBegin();
   portalAuthBegin();
   portalBegin(server);
 
   addPortalPage(&statusPage);
   addPortalPage(&setupPage);
   addPortalPage(&wifiPage);
-  for (size_t i = 0; i < settingGroupCount(); i++)
+  for (size_t i = 0; i < settingPageCount(); i++)
   {
-    addPortalPage(&(new SettingsPage(settingGroupAt(i)))->page);
+    addPortalPage(&(new SettingsPage(settingPageAt(i)))->page);
   }
   addPortalPage(&passwordPage);
 }

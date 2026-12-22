@@ -14,7 +14,7 @@
 extern WebServer HTTP;
 
 // Start the portal, join Wi-Fi (or become the setup access point, see above) and try to connect to MQTT
-// (load the settings and set the MQTT callback before).
+// (call deviceCryptoBegin(), loadSettings() and mqttBegin() before).
 void setup_wifi();
 
 // HTTP server (the portal) and mDNS (<Hostname>.local).

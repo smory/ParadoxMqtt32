@@ -14,8 +14,8 @@
 
 static bool RunningCommand = false;
 
-// In-topic messages that arrived while a command ran: events published meanwhile call client.loop(),
-// which delivers them. They carry the user code, so a slot is wiped once its message is taken.
+// In-topic messages that arrived while a command ran: events published meanwhile let the MQTT clients handle
+// their traffic, which delivers them. They carry the user code, so a slot is wiped once its message is taken.
 struct QueuedMessage {
   char payload[InMessageMaxLength + 1];
   unsigned int length;
@@ -44,7 +44,6 @@ static bool setDatePending = false;
 static paradox::Command pendingSetDate;
 static unsigned long setDateQueuedAt = 0;
 static uint32_t setDateDelay = 0;
-static const time_t kClockSetAfter = 1700000000;  // earlier means NTP hasn't set the clock yet
 
 // Runs inside the MQTT client's callback: must not publish (see droppedTooLong).
 static void queueMessage(const byte* payload, unsigned int length){
@@ -289,7 +288,7 @@ static void scheduleSetDate(const paradox::Command& data){
   struct timeval now;
   gettimeofday(&now, NULL);
   // Without NTP time there is no minute to wait for: run it now, and it reports the missing time.
-  uint32_t delayMs = now.tv_sec < kClockSetAfter ? 0 : paradox::setDateDelayMs(now.tv_sec, now.tv_usec / 1000);
+  uint32_t delayMs = now.tv_sec < ClockSetAfter ? 0 : paradox::setDateDelayMs(now.tv_sec, now.tv_usec / 1000);
   pendingSetDate = data;
   setDateQueuedAt = millis();
   setDateDelay = delayMs;
