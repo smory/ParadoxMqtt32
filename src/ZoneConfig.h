@@ -26,6 +26,11 @@ bool saveZoneConfig(const zonecore::Settings& next);
 // such a zone can't be switched off.
 bool zoneBroadcastEnabled(int zone);
 
+// True while the zones' labels are published: the Label box of the Zones page. It counts for every topic that
+// carries a zone's label, not only for the zone's attributes: the panel's events on the out topic and the
+// HomeKit zone topic leave the label out as well.
+bool zoneLabelsPublished();
+
 // The zone's Home Assistant device class: from its sensor kind, and for Auto from the panel's zone type. NULL
 // for none.
 const char* zoneDeviceClass(int zone);

@@ -621,7 +621,9 @@ class ZonesPart : public FormPart {
     portal::writeCardBegin(page, "Zone attributes",
                            "What Home Assistant gets of every zone as its attributes, besides open and closed. "
                            "What is ticked is kept on the MQTT broker and in Home Assistant's history.");
-    writeAttribute(page, kFieldAttributeLabel, "Label", "The zone's name on the panel, usually a room.",
+    writeAttribute(page, kFieldAttributeLabel, "Label",
+                   "The zone's name on the panel, usually a room. Unticked, the label is published nowhere: the "
+                   "panel's events on the out topic and the HomeKit zone topic leave it out too.",
                    showPosted ? request.has(kFieldAttributeLabel) : saved.attributes.label);
     writeAttribute(page, kFieldAttributeType, "Zone type", "The panel's number for how the zone arms.",
                    showPosted ? request.has(kFieldAttributeType) : saved.attributes.zoneType);

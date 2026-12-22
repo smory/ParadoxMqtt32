@@ -103,7 +103,9 @@ Check changes by running the tests, building both envs and testing on the device
   restarts, so a module never works with half old, half new settings: after a save, restart (`SavedRestart`).
 - The zone settings are the exception to that: `saveZoneConfig()` writes them and uses them at once. After it,
   call `publishDiscovery()` and `publishZoneTopics()`. A zone that is switched off is published nowhere when it
-  opens or closes: a new topic that carries zone states has to ask `zoneBroadcastEnabled()`. The zone topics
+  opens or closes: a new topic that carries zone states has to ask `zoneBroadcastEnabled()`, and one that
+  carries a zone's label has to ask `zoneLabelsPublished()` (which events have a zone's label:
+  `paradox::eventHasZoneLabel()`). The zone topics
   (`hassio/zoneN`, its attributes, `HomeKit/zoneN`) are published only in `ZoneState`; its `publishZoneTopics()`
   brings what the brokers retain of the zones in line, and also runs when a broker connects.
 - Everything published goes through `mqttPublish()` or `sendMQTT()` (`Mqtt.h`), which reach every connected broker:

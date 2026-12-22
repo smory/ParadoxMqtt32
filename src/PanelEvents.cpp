@@ -2,6 +2,8 @@
 
 #include <ParadoxEvents.h>
 
+#include <ParadoxZones.h>
+
 #include "ArmState.h"
 #include "Log.h"
 #include "Mqtt.h"
@@ -121,7 +123,16 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
       root["sub_eventD"] = getSubEvent(event, sub_event);
       root["eventD"] = getEvent(event);
     }
-    root["data"] = dummy;
+    // The event's label. A zone's label only while the zone settings publish the labels; the field stays, empty
+    // as it is for an event without a label. Other labels (the user who armed, a module) aren't the zones'.
+    if (paradox::eventHasZoneLabel(event) && !zoneLabelsPublished())
+    {
+      root["data"] = "";
+    }
+    else
+    {
+      root["data"] = dummy;
+    }
     serializeJson(root, outputMQ);
     sendCharMQTT(root_topicOut, outputMQ, false);
   }

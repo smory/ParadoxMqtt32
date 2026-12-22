@@ -80,6 +80,10 @@ bool zoneBroadcastEnabled(int zone){
   return zone < 1 || zone > paradox::kZoneCount || settings.broadcast[zone - 1];
 }
 
+bool zoneLabelsPublished(){
+  return settings.attributes.label;
+}
+
 const char* zoneDeviceClass(int zone){
   if (zone < 1 || zone > paradox::kZoneCount)
   {

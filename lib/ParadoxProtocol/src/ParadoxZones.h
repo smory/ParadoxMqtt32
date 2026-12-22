@@ -51,6 +51,12 @@ const char* zoneTypeName(uint8_t type);
 // (delay, instant and follow zones can be doors, windows or motion sensors).
 const char* zoneDeviceClass(uint8_t type);
 
+// True for a panel event that is about one zone, whose label is then that zone's label: the zone opening and
+// closing, its bypass, alarm, tamper, shutdown, weak signal, low battery, supervision and so on. These are the
+// events of type "zone" in Paradox Alarm Interface's event map for these panels, and event 12 (cold start of a
+// wireless zone), which has a zone's label too. The labels of other events are a user's, a module's or none.
+bool eventHasZoneLabel(uint8_t event);
+
 }  // namespace paradox
 
 #endif

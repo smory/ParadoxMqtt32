@@ -152,7 +152,7 @@ void handleZoneEvent(int zone, int partition, bool open, const String& eventLabe
     char output[192];
     JsonDocument homekitmsg;
     homekitmsg["zone"] = zone;
-    homekitmsg["zoneName"] = label;
+    homekitmsg["zoneName"] = zoneLabelsPublished() ? label : String();  // the field stays, empty
     homekitmsg["partition"] = partition;
     homekitmsg["state"] = open;
     serializeJson(homekitmsg, output);

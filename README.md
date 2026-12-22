@@ -120,6 +120,11 @@ The card below the list chooses which attributes are published with every zone: 
 (the panel's number) and the **zone type name**. An attribute that is unticked is also removed from what the broker
 retains: at once for the zones whose label the bridge knows, and for all zones when the label itself is unticked.
 
+**Label** counts for everything the bridge publishes, not only for the attributes. Unticked, a zone's label is
+left out of the panel's events on `out` (the `data` field is then empty for every event that is about a zone:
+opening and closing, bypass, alarm, tamper, low battery and so on) and of `HomeKit/zoneX` (`zoneName` is empty).
+Labels of other events, such as the user who armed, are not the zones' and stay.
+
 Saving the page takes effect at once, without a restart, and needs no panel code: the page only decides what the
 bridge publishes. While no broker is connected, the change reaches the broker when it connects. The settings are
 kept in `/zoneconfig.json`, the labels in `/zonelabels.json` (as plain text, like the zone types in `/zones.json`).
@@ -232,7 +237,7 @@ All topics start with the hostname (`paradox32CTL`).
 | Topic | Retained | Content |
 |---|---|---|
 | `paradox32CTL/LWT` | yes | `ON` while the bridge is connected, `OFF` otherwise (the broker publishes that when the connection breaks) |
-| `paradox32CTL/out` | no | Every panel event: `{"DTofEvent":"26/12/19 13:36","event":1,"sub_event":3,"partition":0,"sub_eventD":"","eventD":"Zone open","data":"<zone label>"}`. Not the opening and closing of a zone that is switched off on the Zones page |
+| `paradox32CTL/out` | no | Every panel event: `{"DTofEvent":"26/12/19 13:36","event":1,"sub_event":3,"partition":0,"sub_eventD":"","eventD":"Zone open","data":"<zone label>"}`. Not the opening and closing of a zone that is switched off on the Zones page, and `data` is empty for a zone's events while **Label** is unticked there |
 | `paradox32CTL/in` | | Commands (see Commands) |
 | `paradox32CTL/status` | no | Bridge messages, for example `{"status":"System Ready"}`, `{"status":"Problem connecting to panel"}`, `{"status":"No reply to command"}`, `{"status":"Panel rejected command","code":1}` |
 | `paradox32CTL/status/ACFailure` | no | `{"ACfailure":true}` when mains power fails, `false` when it is back |
@@ -253,7 +258,7 @@ All topics start with the hostname (`paradox32CTL`).
 
 | Topic | Retained | Content |
 |---|---|---|
-| `paradox32CTL/HomeKit/zoneX` | no | `{"zone":3,"zoneName":"<zone label>","partition":0,"state":true}`. Not for a zone that is switched off on the Zones page |
+| `paradox32CTL/HomeKit/zoneX` | no | `{"zone":3,"zoneName":"<zone label>","partition":0,"state":true}`. Not for a zone that is switched off on the Zones page; `zoneName` is empty while **Label** is unticked there |
 | `paradox32CTL/HomeKit/N/armState` | no | `{"SecuritySystemCurrentState":3}`, and `{"SecuritySystemTargetState":...}` when an arm or disarm command arrives (0 stay, 1 away, 2 night, 3 disarmed, 4 alarm) |
 
 ## Home Assistant

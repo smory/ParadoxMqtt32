@@ -2,7 +2,7 @@
 // topics it publishes from that:
 //   <Hostname>/hassio/zone<N>             "ON" (open) or "OFF", retained
 //   <Hostname>/hassio/zone<N>/attributes  the zone's label and type, retained (see hass::zoneAttributes())
-//   <Hostname>/HomeKit/zone<N>            not retained
+//   <Hostname>/HomeKit/zone<N>            not retained; with the zone's label while labels are published
 // (see hassZoneTopic() for the topics with usePartitions).
 //
 // A zone that is switched off on the portal's Zones page (ZoneConfig.h) is published on none of them, and what
