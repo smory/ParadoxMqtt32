@@ -110,6 +110,9 @@ Check changes by running the tests, building both envs and testing on the device
   brings what the brokers retain of the zones in line, and also runs when a broker connects.
 - Everything published goes through `mqttPublish()` or `sendMQTT()` (`Mqtt.h`), which reach every connected broker:
   no module holds an MQTT client of its own. Connection tries happen only in the main loop, never inside a publish.
+- `sendMQTT()` handles incoming MQTT traffic first, so a message can arrive inside any publish. Its handler must
+  not talk to the panel there: in-topic messages are only queued (`handleInMessage()`), and the main loop runs
+  them (`runPendingCommands()`). Don't use `inData` after something was published: take what is needed first.
 - The encrypted connection always checks the broker's certificate and its name. Don't add a way around that
   (`setInsecure()`, an "ignore certificate errors" setting). A saved password is sent only to the broker it was
   saved for (`lib/MqttCore/MqttLogin.h`): a new setting that decides where a login goes belongs into that rule.

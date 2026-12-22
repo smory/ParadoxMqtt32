@@ -150,7 +150,8 @@ const bool UseHassDiscovery = 1;
 // MQTT packet buffer (PubSubClient's default is 256 bytes, too small for discovery messages)
 #define MqttBufferSize 1536
 
-// Messages on the in topic that arrive while a command runs wait in a queue and run in order after it.
+// Messages on the in topic wait in a queue until the main loop runs them, in order: at once when the bridge is
+// idle, after the running command otherwise.
 // A command is about 60 bytes. Longer messages than InMessageMaxLength (the JSON parser reads no more anyway) and
 // messages beyond a full queue are dropped; the status topic reports them once the running command is done.
 #define InQueueLength 4

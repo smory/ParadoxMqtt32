@@ -146,6 +146,11 @@ static String paradoxLabelToUtf8(const char* label, int length){
 }
 
 void answer_E0(){
+  // The event's own bytes first: handling it publishes, and nothing that happens meanwhile may change which
+  // event this is
+  byte event = inData[7];
+  byte subEvent = inData[8];
+  byte partition = inData[9];
   String zlabel = "";
 
   if (inData[14] != 1)
@@ -157,13 +162,13 @@ void answer_E0(){
   snprintf(dateOfEvent, sizeof(dateOfEvent), "%02d/%02d/%02d %02d:%02d", inData[2], inData[3], inData[4], inData[5],
            inData[6]);
 
-  processMessage(inData[7], inData[8], inData[9], zlabel, dateOfEvent);
-  if (inData[7] == 48 && inData[8] == 3)
+  processMessage(event, subEvent, partition, zlabel, dateOfEvent);
+  if (event == 48 && subEvent == 3)
   {
     panelSessionClosed();
     trc(F("Recieved PanelConnected = false"));
   }
-  else if (inData[7] == 48 && inData[8] == 2)
+  else if (event == 48 && subEvent == 2)
   {
     panelLogOnEventReceived();
     trc(F("Recieved PanelConnected = true"));

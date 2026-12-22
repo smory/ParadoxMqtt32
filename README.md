@@ -353,9 +353,10 @@ code is sent once only, also when no reply comes (the reply to a wrong code can 
 never resent (bypass toggles), because repeated wrong codes can lock the keypad. Problems are reported on the status
 topic.
 
-Messages that arrive while a command runs wait in a queue of 4 and run after it. Messages longer than 256 bytes and
-messages beyond a full queue are dropped, and once the command is done the status topic reports them, for example
-`{"status":"Bridge busy, command dropped","count":2}`.
+Commands run one at a time, in the order they arrive, and never in the middle of a panel event that is being
+published. Messages that arrive while a command runs wait in a queue of 4 and run after it. Messages longer than
+256 bytes and messages beyond a full queue are dropped, and once the command is done the status topic reports them,
+for example `{"status":"Bridge busy, command dropped","count":2}`.
 
 ### Bridge settings
 
