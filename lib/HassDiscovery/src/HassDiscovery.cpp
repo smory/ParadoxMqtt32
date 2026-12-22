@@ -71,12 +71,18 @@ size_t zoneConfig(char* out, size_t outSize, const Bridge& bridge, const Device&
   return finish(doc, out, outSize);
 }
 
-size_t zoneAttributes(char* out, size_t outSize, const char* label, int zoneType, const char* typeName) {
+size_t zoneAttributes(char* out, size_t outSize, const char* label, int zoneType, const char* typeName,
+                      const ZoneAttributeSelection& select) {
   JsonDocument doc;
-  doc["label"] = label;
+  doc.to<JsonObject>();  // stays "{}" rather than "null" when every attribute is switched off
+  if (select.label) {
+    doc["label"] = label;
+  }
   if (zoneType >= 0) {
-    doc["zone_type"] = zoneType;
-    if (typeName != NULL) {
+    if (select.zoneType) {
+      doc["zone_type"] = zoneType;
+    }
+    if (select.zoneTypeFriendly && typeName != NULL) {
       doc["zone_type_friendly"] = typeName;
     }
   }

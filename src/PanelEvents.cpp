@@ -53,8 +53,9 @@ static void sendZoneAttributes(byte zone, byte partition, String label){
     return;
   }
   char output[192];
+  const hass::ZoneAttributeSelection select = {true, true, true};
   if (hass::zoneAttributes(output, sizeof(output), label.c_str(), zoneType,
-                           zoneType >= 0 ? paradox::zoneTypeName(zoneType) : NULL) == 0)
+                           zoneType >= 0 ? paradox::zoneTypeName(zoneType) : NULL, select) == 0)
   {
     return;
   }
