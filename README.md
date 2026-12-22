@@ -80,14 +80,15 @@ there isn't used for 180 s, the board restarts and tries the network again.
 ### The portal
 
 From then on the same portal is on your network, at http://paradox32ctl.local or the board's IP address, with the
-pages **Status**, **Wi-Fi**, **MQTT**, **Zones** and **Password**.
+pages **Status**, **Wi-Fi**, **MQTT**, **Zones**, **Settings** and **Password**. It can be reached over HTTPS as
+well, or over HTTPS only: see The Settings page.
 
 - The portal is locked. The portal password unlocks it for the browser it was entered in. It locks again when it
   isn't used for 5 minutes (and 30 minutes after unlocking at the latest), **when something is saved**, and with
   the **Lock** button.
 - After 5 wrong passwords the next try has to wait: 30 s, then twice as long each time, up to 15 minutes.
-- Saving Wi-Fi or MQTT settings restarts the bridge, which then uses them. Saving the **Zones** page takes effect
-  at once, without a restart.
+- Saving the Wi-Fi, MQTT or Settings page restarts the bridge, which then uses what was saved. Saving the
+  **Zones** page takes effect at once, without a restart.
 - A saved MQTT password is never shown. Leave its field empty to keep it, or tick *Remove the saved one*.
 - While no broker is connected, the bridge stays on the network, and the Status page says for each connection why.
 - `resetwifi=1` on the in topic makes the bridge forget its Wi-Fi network and open the access point. The portal
@@ -135,6 +136,77 @@ Not affected: what else the panel reports of a zone that is switched off (an ala
 sent on `out`, and the reply to `panelstatus` on `status/ZoneStatus` still lists every zone. Removing a zone from
 Home Assistant removes its entity there; whether a name or an area you gave it comes back when the zone is switched
 on again depends on Home Assistant.
+
+### The Settings page: HTTP and HTTPS
+
+The **Settings** page decides how a browser reaches the portal:
+
+- **HTTP (unencrypted)**, on by default: http://paradox32ctl.local. Everything typed and shown crosses the
+  network as plain text, the portal password included.
+- **HTTPS (encrypted)**, off by default: https://paradox32ctl.local. Needs a certificate (below).
+
+Either can be switched off, but never both: the page refuses that, because the portal is the only way to switch
+one on again. While HTTP is switched off, an `http://` address still answers, with nothing but the way to the
+`https://` one. An unlock counts only for the way it was made: unlocked over HTTPS, the portal stays locked over
+HTTP, and the other way round.
+
+To get to HTTPS only, switch HTTPS on first (HTTP stays on), open the portal at its `https://` address, and
+switch HTTP off there. The page takes "HTTP off" only from a form that came over HTTPS: that shows that HTTPS
+works, on this board and in your browser, before it is the only way in.
+
+Three more things keep the bridge from locking you out:
+
+- If HTTPS is the only one switched on but can't run (no certificate that this board can read, or the port
+  can't be opened), the portal answers over HTTP after all. The Status page says so, and the status topic gets
+  `{"status":"Portal HTTPS can't start, HTTP is on instead"}` at start.
+- On the setup access point the portal answers over HTTP, and only over HTTP, whatever is set: phones open the
+  setup page by themselves only that way. So the setting counts on your network, not on the bridge's own access
+  point.
+- That is also the way back if HTTPS is the only way in and stops working for you (a certificate your browser
+  no longer takes, for example). Start the bridge where it can't join its Wi-Fi (or send `resetwifi=1`), join
+  its access point, unlock the portal there and switch HTTP on again on the **Settings** page.
+
+**The certificate** is what the bridge shows a browser to prove that it is the bridge. The page offers two kinds:
+
+- *One made by the bridge.* The bridge makes a new key and a certificate signed with that key, for its host name,
+  `<host name>.local`, its address at that moment and the access point's address, valid for 825 days (browsers of
+  Apple refuse a longer time). Nobody else vouches for it, so a browser warns about it until you tell it to trust
+  this one. Before you do, compare the fingerprint the browser shows with the **SHA-256 fingerprint** on the
+  Settings page (read it there over HTTP, on your own network, before you open the `https://` address for the
+  first time). *Show the certificate* gives the certificate as text: saved as a `.crt` file it can be added to
+  the certificates a computer trusts. It is a server's certificate only: it can't sign other certificates, so
+  trusting it doesn't let anyone who gets the bridge's key pose as another site. For the same reason phones
+  don't take it as trusted (they take only a certificate authority's): there, go on past the browser's warning,
+  or use a certificate of your own authority. The bridge needs the date to make one: it gets the time from the
+  internet shortly after it starts. When its address changes, or the certificate runs out (the Status page warns
+  30 days before), make a new one.
+- *Your own certificate and key*, as PEM text: for example one signed by a certificate authority of your own that
+  your devices already trust, which gives no warning at all. Paste the certificate made for the bridge first,
+  then the certificates of the authorities between it and the one your devices trust, if any (at most four in
+  all), and the certificate's private key without a passphrase. Taken are RSA keys of 2048 to 3072 bits and
+  elliptic-curve keys (P-256, P-384); larger keys would keep the bridge busy for seconds with every connection.
+  The certificate needs the names you open the portal by as subject alternative names, and has to be one for a
+  server: if it has a key usage, that includes digital signatures, and if it has an extended key usage, that
+  includes server authentication. With `openssl`, for an authority in `ca.crt` and `ca.key`:
+
+  ```sh
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout bridge.key -out bridge.csr \
+    -subj "/CN=paradox32CTL"
+  printf 'subjectAltName=DNS:paradox32CTL,DNS:paradox32CTL.local,IP:<bridge-ip>\nextendedKeyUsage=serverAuth\n' > bridge.ext
+  openssl x509 -req -in bridge.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 800 -extfile bridge.ext \
+    -out bridge.crt
+  ```
+
+  Paste `bridge.crt` and `bridge.key`. A key pasted while the page is open over HTTP crosses the network
+  unencrypted; the page says so. Safer: let the bridge make a certificate first, open the portal over HTTPS, and
+  bring your own from there.
+
+The private key is kept on the board encrypted with the board's key (like the MQTT logins, see Security) and is
+never shown again. The certificate and key are in `/portalcert.json`, the two switches in `/config.json`.
+
+An HTTPS connection takes about 40 KB of the bridge's memory while it lasts, and its first handshake about half a
+second of the bridge's time (more with an RSA key); the Status page shows the free memory. The bridge offers TLS
+1.2 with cipher suites that make a fresh key for every connection (ECDHE with AES-GCM), and nothing older.
 
 ### Settings in `src/main.h`
 
@@ -401,10 +473,20 @@ Plain text messages on the in topic:
   settings files without the board. (The MAC address alone would be a poor key: every Wi-Fi frame carries it.)
 - The portal only answers requests addressed to the bridge, takes forms only from its own pages, and loads nothing
   from other sites.
+- The private key of the portal's HTTPS certificate is kept in `/portalcert.json` encrypted in the same way, so
+  the file alone, or on another board, lets nobody pose as the bridge. In the board's memory the key is plain:
+  the bridge needs it for every connection. The browser's session cookie of an unlock over HTTPS is never sent
+  over HTTP.
 - What the portal password doesn't protect against:
   - Someone holding the board can read its whole flash over USB, the secret included. The ESP32's flash encryption
     would prevent that; it is a one-way setting of the chip and isn't used here.
-  - The portal is plain HTTP, so the portal password crosses your network unencrypted, like MQTT.
+  - Over HTTP the portal password crosses your network unencrypted, like MQTT. Use HTTPS and switch HTTP off
+    (see The Settings page). The setup access point answers over HTTP, and only over HTTP, in any case.
+  - With a certificate the bridge made itself, HTTPS protects only as far as you checked the certificate: a
+    browser that is told to go on despite the warning, without comparing the fingerprint, can be talking to
+    someone else on the network. A certificate from an authority your devices trust closes that gap.
+  - Anyone on the network can start HTTPS connections, each of which costs the bridge about half a second of
+    work. That slows the bridge down, as wrong passwords do; it doesn't let anyone in.
   - Anyone who can flash the board over OTA (see above) can replace the firmware and read everything on it.
   - Someone on the network can keep the portal's waiting time up by sending wrong passwords. Restarting the board
     clears it.
@@ -424,11 +506,14 @@ Otherwise it behaves like the normal build.
   `Discovery` (Home Assistant), `CommandHandler` (in topic), `Mqtt` (the broker connections, unencrypted and over
   TLS), `BrokerCertificate` (the certificates the encrypted broker's is checked against), `BridgeSettings`
   (settings in the portal and `/config.json`), `Portal` (the web portal: lock, pages, forms), `PortalPages` (its
-  own pages), `PortalAuth` (its password), `DeviceCrypto` (keys bound to the board), `WifiLink` (saved network,
-  setup access point), `NetworkSetup` (Wi-Fi and MQTT start-up, HTTP/mDNS, OTA), `ParadoxEvents` (event
-  descriptions).
+  own pages), `PortalAuth` (its password), `PortalServers` (the web servers the portal answers on: HTTP, HTTPS or
+  both), `SecureWebServer` and `TlsSession` (the web server over TLS), `PortalCertificate` (the HTTPS certificate
+  and its key, in `/portalcert.json`), `TlsIdentity` (reading, checking and making certificates), `DeviceCrypto`
+  (keys bound to the board), `WifiLink` (saved network, setup access point), `NetworkSetup` (Wi-Fi and MQTT
+  start-up, the web servers, mDNS, OTA), `ParadoxEvents` (event descriptions).
 - `lib/ParadoxProtocol`: frame layouts, status and zone parsing, labels and command parsing. `lib/HassDiscovery`:
-  the discovery messages. `lib/PortalCore`: the portal's lock, password rules, form fields, HTML and sealed text.
+  the discovery messages. `lib/PortalCore`: the portal's lock, password rules, form fields, HTML, sealed text and
+  the rules of how the portal is reached (HTTP, HTTPS, never neither).
   `lib/MqttCore`: the logic of the broker connections (retry times, messages that arrive twice, where a saved
   login may go, certificate dates, what to say when a connection fails). `lib/ZoneCore`: the zone settings and the
   learned zone labels, with their file formats. All without Arduino dependencies.
@@ -484,6 +569,9 @@ Frame layouts follow [Paradox Alarm Interface](https://github.com/ParadoxAlarmIn
   Status page says why a broker isn't connected.
 - A Zones page in the portal: each zone the panel uses can be switched off (no longer published, and removed from
   Home Assistant) and given a sensor kind, and each zone attribute can be switched off for all zones.
+- The portal over HTTPS, next to or instead of HTTP (never neither), with a certificate the bridge makes itself
+  or your own, for example from a certificate authority of your own. The certificate's key is kept encrypted on
+  the board.
 
 ## Upstream release log
 

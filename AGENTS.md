@@ -31,14 +31,18 @@ it to an MQTT broker, typically Home Assistant's. Fork of `maragelis/ParadoxMqtt
   `src/BridgeSettings`: the settings the portal shows and `/config.json` keeps (one table, in groups and pages;
   logins sealed).
   `src/Portal`: the web portal (lock, pages, forms; every request passes one gate). `src/PortalPages`: its own pages.
-  `src/PortalAuth`: the portal password (`/portal.json`) and the lock. `src/DeviceCrypto`: keys bound to the board,
+  `src/PortalAuth`: the portal password (`/portal.json`) and the lock. `src/PortalServers`: the web servers the
+  portal answers on (HTTP, HTTPS or both, never neither). `src/SecureWebServer`: the core's web server over TLS.
+  `src/TlsSession`: the server's side of a TLS connection, which never waits for the browser.
+  `src/PortalCertificate`: the HTTPS certificate and its sealed key (`/portalcert.json`). `src/TlsIdentity`:
+  certificates and keys read, checked, described and made. `src/DeviceCrypto`: keys bound to the board,
   for secrets kept on the flash. `src/WifiLink`: saved Wi‑Fi network, setup access point, search for networks.
-  `src/NetworkSetup`: Wi‑Fi and MQTT start‑up, HTTP/mDNS, OTA. `src/Log`: trace output.
+  `src/NetworkSetup`: Wi‑Fi and MQTT start‑up, the web servers, mDNS, OTA. `src/Log`: trace output.
 - `src/ParadoxEvents.cpp/.h`: event and sub‑event descriptions.
 - `lib/ParadoxProtocol`: frame layouts, status parsing, labels and command parsing, with no Arduino dependencies.
   `lib/HassDiscovery`: Home Assistant discovery messages, also without Arduino dependencies.
-  `lib/PortalCore`: the portal's lock, password rules and record, form fields, HTML and sealed text, also without
-  Arduino dependencies. `lib/MqttCore`: the logic of the broker connections (retry times, messages that arrive
+  `lib/PortalCore`: the portal's lock, password rules and record, form fields, HTML, sealed text and the rules of
+  how the portal is reached (`PortalAccess`), also without Arduino dependencies. `lib/MqttCore`: the logic of the broker connections (retry times, messages that arrive
   twice, where a saved login may go, certificate dates, failure messages), also without Arduino dependencies.
   `lib/ZoneCore`: the zone settings and the learned zone labels with their file formats, also without Arduino
   dependencies.
@@ -99,8 +103,30 @@ Check changes by running the tests, building both envs and testing on the device
 - Secrets kept on the flash are sealed with `deviceCrypto()` (`DeviceCrypto.h`), each kind under its own purpose name.
   Never rename the NVS secret or a purpose: sealed data on the boards depends on them. A page never carries a saved secret.
   A setting that is a login is marked as sealed in the table, never written to `/config.json` as plain text.
+- The portal is on two web servers (HTTP and HTTPS), which take turns in the main loop. A page gets the request
+  it works on (`PortalRequest`, with `encrypted()`) and keeps no web server of its own. The session of an unlock
+  counts only for the way it was made (`portal::Session::accepts()`), and its cookie over HTTPS is marked so that
+  browsers never send it over HTTP: keep both when the gate in `Portal.cpp` changes.
+- The portal is never without a way in. Which servers run is decided in one place, `portal::resolveAccess()`
+  (`lib/PortalCore/PortalAccess.h`), from the two switches, whether HTTPS can run, and the setup access point;
+  what a form may save, in `portal::checkAccess()`: never both off, and HTTP off only from a form that came over
+  HTTPS (so HTTPS has worked before it is the only way in). Anything new that can switch a server off, or keep
+  HTTPS from starting, goes through them. On the setup access point the portal is on HTTP only (phones open the
+  setup page that way), and the Settings page is there too: that is the way back from an HTTPS that stopped
+  working, so don't hide it there. An own certificate is taken only when a TLS server may use it
+  (`TlsIdentity::read()`): with any other, every handshake fails and nothing tells the bridge.
+- Nothing in `TlsSession` waits for a browser (only `write()` does, for a limited time): a handshake is a step
+  per pass of the main loop. Keep it so, or a browser that says nothing stalls the panel's traffic. The private
+  key of the HTTPS certificate is a secret: sealed under the purpose `portal-tls-key`, never on a page, never
+  in a log or on MQTT. Don't use `mbedtls_pk_check_pair()` (in Mbed TLS 4.1.1 it refuses every RSA key in PKCS#8
+  form): `TlsIdentity` compares the public keys. Mbed TLS's certificate and key structures are over a kilobyte
+  each: not on the stack inside a request to the portal.
+- `src/TlsSession.cpp` and `src/TlsIdentity.cpp` use nothing of the Arduino core, so they also build on the
+  computer against Mbed TLS 4.1.1 and can be tried with `curl` and `openssl` before a flash (not part of
+  `pio test`: see `SESSION-NOTES.md` for how, if it is there).
 - `saveSettings()` changes only the file. The settings in use stay as they were at the start until the bridge
   restarts, so a module never works with half old, half new settings: after a save, restart (`SavedRestart`).
+  The same goes for the HTTPS certificate (`PortalCertificate`).
 - The zone settings are the exception to that: `saveZoneConfig()` writes them and uses them at once. After it,
   call `publishDiscovery()` and `publishZoneTopics()`. A zone that is switched off is published nowhere when it
   opens or closes: a new topic that carries zone states has to ask `zoneBroadcastEnabled()`, and one that
