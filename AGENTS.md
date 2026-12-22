@@ -6,8 +6,9 @@ Instructions for AI agents working in this repo.
 
 Two files may exist in the repo root. Both are optional: either may be missing, and neither may ever be committed.
 
-- `LOCAL-SETUP.md`: the user's own installation: board, wiring, power, panel model and firmware, network addresses, how to flash
-  over the air, and where any test credentials live. Read it when a task needs those details (flashing, testing on the device, hardware questions).
+- `LOCAL-SETUP.md`: the user's own installation: board, wiring, power, panel model and firmware, network addresses and how to
+  flash over the air. Read it when a task needs those details (flashing, testing on the device, hardware questions). Secrets for
+  testing are not in it: see `~/.paradox-dev` under Security and privacy.
 - `SESSION-NOTES.md`: notes on the work in progress: what is flashed, what was tested, findings and next steps. If it exists, read it
   before starting and update it after meaningful work.
 
@@ -76,10 +77,16 @@ keys only (see Security): the key in `test/test_users` is the RFCs' published te
 - **Nothing that weakens the user's security goes into source files or the repo:** no alarm or user codes, passwords, IP or MAC
   addresses, zone or room names, room layout, panel serial or IDs, or captured frames with such data. Keep these in the local files
   above. Check diffs and commit messages for them before committing. Use placeholders in examples (`"password":"1234"`, `<broker-ip>`).
-- **Secrets are optional:** the user may keep an MQTT password and a test alarm code in local files (see `LOCAL-SETUP.md`) and may
-  delete them at any time. The alarm code belongs to a separate user created only for development, and the user may remove that alarm
-  user at any time. If a secret is missing, ask; don't look for another one.
+- **Secrets are optional:** the user may keep secrets made only for testing in the folder `~/.paradox-dev` (outside the repo), and
+  may change or delete any of them at any time. If one is missing, ask; don't look for another one. What can be there:
+  - `.paradox-mqtt`: the MQTT password.
+  - `.paradox-brigde-portal-key`: the portal password.
+  - `.paradox-test-user-alarm-code`: the panel code of a separate alarm user created only for development. The user may remove
+    that alarm user at any time.
+  - `.paradox-test-user-name` and `.paradox-test-user-totp-secret`: the name and the authenticator key (Base32) of the bridge
+    user for testing commands with a one-time code (the portal's Users page).
 - Never read, print or log secrets. Pass them through the shell only (for example `-P "$PW"`, or a payload piped into `mosquitto_pub -s`).
+  A one-time code computed from the test key is passed the same way, never printed.
   Never subscribe to `<Hostname>/in`: it echoes the code. Never ask for or use the user's own alarm code.
 - The firmware must never expose a user code: debug output shows at most the first 4 bytes of a frame sent to the panel (the login
   frame carries the code in bytes 14–16).
