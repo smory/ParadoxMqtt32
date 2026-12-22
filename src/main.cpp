@@ -5,6 +5,7 @@
 //   PanelEvents    events from the panel, published on MQTT
 //   ArmState       arm state for Home Assistant and HomeKit
 //   Zones          which zones the panel uses (zone definitions, cached in /zones.json)
+//   ZoneConfig     how each zone is broadcast over MQTT (user setting, /zoneconfig.json)
 //   PanelInfo      panel model and firmware (from the login handshake, cached in /panel.json)
 //   CommandHandler messages on the in topic
 //   Discovery      Home Assistant MQTT discovery
@@ -38,6 +39,7 @@
 #include "Portal.h"
 #include "PortalAuth.h"
 #include "Zones.h"
+#include "ZoneConfig.h"
 
 bool TRACE = 0;
 bool OTAUpdate = 1;
@@ -91,6 +93,7 @@ void setup() {
   trc(F("Loading settings"));
   loadSettings();
   loadZoneDefinitions();
+  loadZoneConfig();
   loadPanelInfo();
 
   mqttBegin(onMqttMessage);

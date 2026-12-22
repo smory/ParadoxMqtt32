@@ -10,6 +10,7 @@
 #include "PanelCommands.h"
 #include "PanelLink.h"
 #include "Zones.h"
+#include "ZoneConfig.h"
 
 static void sendACFail(bool acfailure)
 {
@@ -23,17 +24,23 @@ static void sendACFail(bool acfailure)
 }
 
 // Hash of the attributes last published per zone (0 = none yet since boot), so they go out once per boot and
-// again only when the label or the zone type changes.
+// again only when the label, the zone type or which attributes are published changes.
 static uint32_t publishedAttributesHash[paradox::kZoneCount + 1];
 
-static uint32_t attributesHash(const String& label, int zoneType){
-  uint32_t hash = 2166136261u;  // FNV-1a over the label and the zone type
+static uint8_t selectionMask(const hass::ZoneAttributeSelection& s){
+  return (s.label ? 1 : 0) | (s.zoneType ? 2 : 0) | (s.zoneTypeFriendly ? 4 : 0);
+}
+
+static uint32_t attributesHash(const String& label, int zoneType, uint8_t selMask){
+  uint32_t hash = 2166136261u;  // FNV-1a over the label, the zone type and the attribute selection
   for (unsigned int i = 0; i < label.length(); i++)
   {
     hash ^= (uint8_t)label[i];
     hash *= 16777619u;
   }
   hash ^= (uint32_t)(zoneType + 1);  // 0 while the type isn't known
+  hash *= 16777619u;
+  hash ^= selMask;
   hash *= 16777619u;
   return hash == 0 ? 1 : hash;
 }
@@ -47,13 +54,13 @@ static void sendZoneAttributes(byte zone, byte partition, String label){
     return;
   }
   int zoneType = zoneDefinitionsKnown() ? zoneDefinitions[zone - 1].type : -1;
-  uint32_t hash = attributesHash(label, zoneType);
+  hass::ZoneAttributeSelection select = zoneAttributeSelection();
+  uint32_t hash = attributesHash(label, zoneType, selectionMask(select));
   if (publishedAttributesHash[zone] == hash)
   {
     return;
   }
   char output[192];
-  const hass::ZoneAttributeSelection select = {true, true, true};
   if (hass::zoneAttributes(output, sizeof(output), label.c_str(), zoneType,
                            zoneType >= 0 ? paradox::zoneTypeName(zoneType) : NULL, select) == 0)
   {
@@ -139,7 +146,16 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
     homekitStatus[partition].sent = homekitStatus[partition].intArmStatus;
   }
 
-  if ((Hassio) && (event == 1 || event == 0))
+  // A zone open/close event (sub_event is the zone number). Learn the label even for a zone that isn't
+  // broadcast: the portal shows it, and it is ready should the zone be switched back on.
+  if (event == 1 || event == 0)
+  {
+    String zoneLabelText = dummy;
+    zoneLabelText.trim();
+    noteZoneLabel(sub_event, zoneLabelText.c_str());
+  }
+
+  if ((Hassio) && (event == 1 || event == 0) && zoneBroadcastEnabled(sub_event))
   {
     hassZoneTopic(ZoneTopic, sizeof(ZoneTopic), partition, sub_event, "");
     String zonestatus = event == 1 ? "ON" : "OFF";
@@ -147,7 +163,7 @@ static void processMessage(byte event, byte sub_event, byte partition, String du
     sendZoneAttributes(sub_event, partition, dummy);
   }
 
-  if ((HomeKit) && (event == 1 || event == 0))
+  if ((HomeKit) && (event == 1 || event == 0) && zoneBroadcastEnabled(sub_event))
   {
     char output[192];
     JsonDocument homekitmsg;

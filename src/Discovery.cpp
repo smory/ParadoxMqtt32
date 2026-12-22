@@ -6,6 +6,7 @@
 #include "Mqtt.h"
 #include "PanelInfo.h"
 #include "Zones.h"
+#include "ZoneConfig.h"
 
 static char statusTopic[64];  // <prefix>/status: "online" when Home Assistant starts
 static char bridgeId[32];     // <Hostname>_bridge
@@ -109,7 +110,8 @@ void publishDiscovery(){
     int partition = def.partition > 0 ? def.partition - 1 : 0;
     char attributesTopic[80];
     hassZoneTopic(attributesTopic, sizeof(attributesTopic), partition, zone, "/attributes");
-    if (def.type == paradox::kZoneDisabled)
+    // A zone the panel doesn't use, or one the user switched off in the portal: removed from Home Assistant.
+    if (def.type == paradox::kZoneDisabled || !zoneBroadcastEnabled(zone))
     {
       // Every time, not only when the definitions change: a clear skipped while MQTT was down would
       // otherwise never be sent, because the cache already matches the panel.
@@ -119,7 +121,7 @@ void publishDiscovery(){
     }
     hassZoneTopic(stateTopic, sizeof(stateTopic), partition, zone, "");
     if (hass::zoneConfig(payload, sizeof(payload), b, d, zone, stateTopic, attributesTopic,
-                         paradox::zoneDeviceClass(def.type)) > 0)
+                         zoneDeviceClass(zone)) > 0)
     {
       publishConfig("binary_sensor", objectId, payload);
     }
